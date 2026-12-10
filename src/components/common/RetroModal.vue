@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { watch, onMounted, onUnmounted } from 'vue'
+import { X } from 'lucide-vue-next'
+
+const props = withDefaults(defineProps<{
+  isOpen: boolean
+  title?: string
+  subtitle?: string
+  maxWidth?: string
+  disableCrt?: boolean
+}>(), {
+  maxWidth: 'max-w-2xl',
+  disableCrt: false
+})
+
+const emit = defineEmits<{
+  (e: 'close'): void
+}>()
+
+const handleKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && props.isOpen) {
+    emit('close')
+  }
+}
+
+const lockBodyScroll = (locked: boolean) => {
+  if (typeof document === 'undefined') return
+  document.body.style.overflow = locked ? 'hidden' : ''
+}
+
+watch(() => props.isOpen, (open) => {
+  lockBodyScroll(open)
+}, { immediate: true })
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  lockBodyScroll(false)
+})
+</script>
+
+<template>
+  <Teleport to="body">
+    <div 
+      v-if="isOpen" 
+      class="fixed inset-0 flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-sm animate-fade-in"
+      :class="[
+        disableCrt ? 'z-[10000] no-crt-modal' : 'z-50'
+      ]"
+      @click.self="emit('close')"
+    >
+      <div 
+        class="w-full mx-auto bg-[#12100d] border-2 border-backrooms-border shadow-2xl overflow-hidden flex flex-col font-terminal"
+        :class="maxWidth"
+      >
+        <!-- Modal Header -->
+        <div class="p-3.5 sm:p-4 bg-backrooms-surface border-b-2 border-backrooms-border flex items-center justify-between gap-2">
+          <div class="space-y-0.5 min-w-0">
+            <h3 class="text-sm sm:text-base font-classic font-bold text-white tracking-wide truncate">
+              {{ title }}
+            </h3>
+            <p v-if="subtitle" class="text-[11px] sm:text-xs font-mono text-backrooms-yellow line-clamp-2">
+              {{ subtitle }}
+            </p>
+          </div>
+          <button 
+            @click="emit('close')"
+            class="p-1 border border-backrooms-border bg-black/60 text-gray-400 hover:text-white hover:border-backrooms-yellow transition cursor-pointer shrink-0"
+            title="Đóng (ESC)"
+          >
+            <X class="w-4 h-4 sm:w-5 sm:h-5" />
+          </button>
+        </div>
+
+        <!-- Modal Body -->
+        <div class="p-3.5 sm:p-5 overflow-y-auto max-h-[82dvh]">
+          <slot />
+        </div>
+
+        <!-- Modal Footer -->
+        <div v-if="$slots.footer" class="p-3.5 sm:p-4 bg-backrooms-surface border-t border-backrooms-border flex items-center justify-end gap-3">
+          <slot name="footer" />
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+

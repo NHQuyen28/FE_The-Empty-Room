@@ -1,0 +1,18 @@
+/**
+ * Chỉ bật chế độ dev cục bộ (mock data fallback, demo login, lối tắt & bypass trên localhost)
+ * khi ĐỒNG THỜI thỏa mãn:
+ * 1. Đang chạy Vite dev server (`npm run dev` -> `import.meta.env.DEV === true`)
+ * 2. Bật cờ `VITE_LOCAL_DEV_MODE=true` trong `.env.local` (file đã nằm trong `.gitignore`, không push lên GitHub)
+ * 3. Đang truy cập qua hostname localhost / 127.0.0.1 / ::1
+ *
+ * Trong production build (`npm run build`), `import.meta.env.DEV` luôn là `false`,
+ * đảm bảo không bao giờ kích hoạt bypass hoặc mock dev ở môi trường triển khai.
+ */
+export const isLocalDevMode = (): boolean => {
+  if (!import.meta.env.DEV) return false
+  if (import.meta.env.VITE_LOCAL_DEV_MODE !== 'true') return false
+  if (typeof window === 'undefined') return false
+  return ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
+}
+
+export const isLocalhost = isLocalDevMode
