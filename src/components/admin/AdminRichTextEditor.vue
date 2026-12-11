@@ -23,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
+import { getApiBaseUrl } from '../../utils/env'
 
 const props = defineProps<{
   modelValue: string
@@ -96,10 +97,7 @@ const processImageFile = async (file: File) => {
   try {
     const res = await adminService.uploadImage(file)
     if (res.data?.url) {
-      const rawBase = (import.meta.env.VITE_API_BASE_URL || '').trim()
-      const baseUrl = (!rawBase || rawBase.includes('localhost:5001') || rawBase.includes('localhost:5000'))
-        ? ''
-        : rawBase.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
+      const baseUrl = getApiBaseUrl()
       imageUrl.value = res.data.url.startsWith('http') ? res.data.url : `${baseUrl}${res.data.url}`
       imageError.value = ''
       return

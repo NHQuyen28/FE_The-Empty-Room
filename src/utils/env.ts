@@ -15,4 +15,12 @@ export const isLocalDevMode = (): boolean => {
   return ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
 }
 
+export const DEFAULT_API_BASE_URL = 'https://be-the-empty-room.onrender.com'
+
+export const getApiBaseUrl = (): string => {
+  const raw = (import.meta.env.VITE_API_BASE_URL || '').trim()
+  const base = raw || DEFAULT_API_BASE_URL
+  return base.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
+}
+
 export const isLocalhost = isLocalDevMode

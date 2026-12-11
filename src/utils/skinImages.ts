@@ -1,3 +1,5 @@
+import { getApiBaseUrl } from './env'
+
 export interface SkinImageSource {
   imageUrls?: string[]
   imageUrl?: string
@@ -24,9 +26,7 @@ export const getSkinDefaultImage = (item?: SkinImageSource | null): string => {
 }
 
 const getApiOrigin = (): string => {
-  const raw = (import.meta.env.VITE_API_BASE_URL || '').trim()
-  if (!raw) return ''
-  return raw.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
+  return getApiBaseUrl()
 }
 
 /**

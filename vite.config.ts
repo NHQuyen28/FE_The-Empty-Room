@@ -12,17 +12,17 @@ export default defineConfig({
     open: true,
     proxy: {
       '/api': {
-        target: 'https://localhost:5001',
+        target: 'https://be-the-empty-room.onrender.com',
         changeOrigin: true,
         secure: false
       },
       '/images/UploadPosts': {
-        target: 'https://localhost:5001',
+        target: 'https://be-the-empty-room.onrender.com',
         changeOrigin: true,
         secure: false
       },
       '/uploads': {
-        target: 'https://localhost:5001',
+        target: 'https://be-the-empty-room.onrender.com',
         changeOrigin: true,
         secure: false
       }

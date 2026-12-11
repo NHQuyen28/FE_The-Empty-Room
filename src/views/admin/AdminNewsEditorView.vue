@@ -20,7 +20,7 @@ import {
 } from 'lucide-vue-next'
 import type { AdminNewsPost, NewsPostPayload } from '../../types/admin'
 import { adminService } from '../../services/adminService'
-import { isLocalhost } from '../../utils/env'
+import { getApiBaseUrl, isLocalhost } from '../../utils/env'
 import { sampleAdminNews } from '../../data/samples'
 import { newsService } from '../../services/newsService'
 import { useLocaleStore } from '../../stores/locale'
@@ -120,10 +120,7 @@ const processCoverFile = async (file: File) => {
   try {
     const res = await adminService.uploadImage(file)
     if (res.data?.url) {
-      const rawBase = (import.meta.env.VITE_API_BASE_URL || '').trim()
-      const baseUrl = (!rawBase || rawBase.includes('localhost:5001') || rawBase.includes('localhost:5000'))
-        ? ''
-        : rawBase.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
+      const baseUrl = getApiBaseUrl()
       form.value.imageUrl = res.data.url.startsWith('http') ? res.data.url : `${baseUrl}${res.data.url}`
       error.value = ''
       return

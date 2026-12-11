@@ -11,4 +11,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22.15.0
+      - key: VITE_API_BASE_URL
+        value: https://be-the-empty-room.onrender.com
 

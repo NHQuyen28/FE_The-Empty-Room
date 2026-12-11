@@ -1,24 +1,14 @@
 import axios, { type AxiosResponse } from 'axios'
 import type { ApiResponse } from '../types/api'
 import type { UserBanInfo } from '../types/auth'
+import { getApiBaseUrl } from '../utils/env'
 
 export const lastBanInfo = {
   value: null as UserBanInfo | null
 }
 
-const getBaseUrl = () => {
-  const raw = (import.meta.env.VITE_API_BASE_URL || '').trim()
-  // Trong môi trường dev chạy Vite, nếu URL trỏ về localhost:5001 hoặc để trống,
-  // ưu tiên dùng relative URL ('') để request đi qua Vite Proxy (/api -> https://localhost:5001/api).
-  // Việc này loại bỏ hoàn toàn lỗi SSL self-signed certificate trên trình duyệt và lỗi CORS.
-  if (!raw || raw.includes('localhost:5001') || raw.includes('localhost:5000')) {
-    return ''
-  }
-  return raw.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
-}
-
 const api = axios.create({
-  baseURL: getBaseUrl(),
+  baseURL: getApiBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
   },
