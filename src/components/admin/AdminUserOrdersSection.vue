@@ -6,15 +6,15 @@ import {
   CheckCircle2,
   Clock,
   XCircle,
+  Ban,
   Receipt
 } from 'lucide-vue-next'
 import type { AdminOrder, PaymentStatus } from '../../types/admin'
 import { formatVND, formatDate } from '../../utils/formatters'
 import {
   getAdminOrderStatus,
-  getRemainingMs,
-  isOrderExpired,
-  formatCountdownMMSS
+  getAdminOrderStatusMeta,
+  isOrderExpired
 } from '../../utils/paymentStatus'
 import { useLocaleStore } from '../../stores/locale'
 
@@ -33,7 +33,7 @@ const emit = defineEmits<{
   (e: 'viewDetail', order: AdminOrder): void
 }>()
 
-const selectedStatus = ref<'all' | 'success' | 'pending' | 'failed'>('all')
+const selectedStatus = ref<'all' | 'success' | 'pending' | 'cancel' | 'failed'>('all')
 const nowTick = ref(Date.now())
 let tickTimer: ReturnType<typeof setInterval> | null = null
 
@@ -51,34 +51,18 @@ onUnmounted(() => {
 })
 
 const getOrderStatus = (order: AdminOrder): PaymentStatus => getAdminOrderStatus(order)
-
-const getPendingExpiryLabel = (order: AdminOrder): string | null => {
-  if (getOrderStatus(order) !== 'pending' || !order.expiryTime) return null
-  if (isOrderExpired(order.expiryTime, nowTick.value)) {
-    return localeStore.t('Đã quá hạn 5p', 'Expired (5m)')
-  }
-  const rem = getRemainingMs(order.expiryTime, nowTick.value)
-  return rem !== null ? `${localeStore.t('Còn', 'Left')} ${formatCountdownMMSS(rem)}` : null
-}
+const getOrderStatusMeta = (order: AdminOrder) => getAdminOrderStatusMeta(order, localeStore.locale, nowTick.value)
 
 const counts = computed(() => ({
   all: props.orders.length,
   success: props.orders.filter(o => getOrderStatus(o) === 'success').length,
   pending: props.orders.filter(o => getOrderStatus(o) === 'pending').length,
-  failed: props.orders.filter(o => {
-    const st = getOrderStatus(o)
-    return st === 'failed' || st === 'cancel'
-  }).length
+  cancel: props.orders.filter(o => getOrderStatus(o) === 'cancel').length,
+  failed: props.orders.filter(o => getOrderStatus(o) === 'failed').length
 }))
 
 const filteredOrders = computed(() => {
   if (selectedStatus.value === 'all') return props.orders
-  if (selectedStatus.value === 'failed') {
-    return props.orders.filter(o => {
-      const st = getOrderStatus(o)
-      return st === 'failed' || st === 'cancel'
-    })
-  }
   return props.orders.filter(o => getOrderStatus(o) === selectedStatus.value)
 })
 </script>
@@ -136,6 +120,19 @@ const filteredOrders = computed(() => {
         </button>
         <button
           type="button"
+          @click="selectedStatus = 'cancel'"
+          :class="[
+            'px-2.5 py-1 rounded transition cursor-pointer inline-flex items-center gap-1',
+            selectedStatus === 'cancel'
+              ? 'bg-amber-500 text-black font-bold'
+              : 'bg-[#181d28] text-zinc-400 hover:text-white border border-[#262c3b]'
+          ]"
+        >
+          <Ban class="w-3 h-3" />
+          <span>{{ localeStore.t('Đã hủy', 'Cancelled') }} ({{ counts.cancel }})</span>
+        </button>
+        <button
+          type="button"
           @click="selectedStatus = 'failed'"
           :class="[
             'px-2.5 py-1 rounded transition cursor-pointer inline-flex items-center gap-1',
@@ -145,7 +142,7 @@ const filteredOrders = computed(() => {
           ]"
         >
           <XCircle class="w-3 h-3" />
-          <span>{{ localeStore.t('Thất bại', 'Failed') }} ({{ counts.failed }})</span>
+          <span>{{ localeStore.t('Thất bại / Hết hạn', 'Failed / Expired') }} ({{ counts.failed }})</span>
         </button>
       </div>
     </div>
@@ -187,45 +184,27 @@ const filteredOrders = computed(() => {
               </span>
             </td>
             <td class="py-3 px-4 text-center">
-              <div class="flex flex-col items-center gap-1">
+              <div class="flex flex-col items-center gap-1 max-w-[180px] mx-auto">
                 <span
-                  v-if="getOrderStatus(order) === 'success'"
-                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium bg-emerald-950/80 text-emerald-300 border border-emerald-600/50"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium whitespace-nowrap"
+                  :class="getOrderStatusMeta(order).badgeClass"
+                  :title="getOrderStatusMeta(order).subLabel"
                 >
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  <span>{{ localeStore.t('Thành Công', 'Success') }}</span>
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="getOrderStatusMeta(order).dotClass"></span>
+                  <span>{{ getOrderStatusMeta(order).label }}</span>
                 </span>
-
-                <template v-else-if="getOrderStatus(order) === 'pending'">
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium bg-sky-950/80 text-sky-300 border border-sky-500/50">
-                    <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
-                    <span>{{ localeStore.t('Đang Chờ', 'Pending') }}</span>
-                  </span>
-                  <span
-                    v-if="getPendingExpiryLabel(order)"
-                    class="text-[10px] font-mono"
-                    :class="isOrderExpired(order.expiryTime, nowTick) ? 'text-red-400' : 'text-amber-300/90'"
-                  >
-                    {{ getPendingExpiryLabel(order) }}
-                  </span>
-                </template>
-
                 <span
-                  v-else-if="getOrderStatus(order) === 'failed'"
-                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium bg-red-950/75 text-red-300 border border-red-600/60"
-                  :title="order.note || localeStore.t('Giao dịch thất bại hoặc quá hạn 5 phút', 'Transaction failed or expired')"
+                  class="text-[10px] font-mono leading-tight line-clamp-1 max-w-full"
+                  :class="
+                    getOrderStatus(order) === 'pending'
+                      ? (isOrderExpired(order.expiryTime, nowTick) ? 'text-red-400' : 'text-amber-300/90')
+                      : getOrderStatus(order) === 'success'
+                        ? 'text-emerald-400/75'
+                        : 'text-zinc-400'
+                  "
+                  :title="getOrderStatusMeta(order).subLabel"
                 >
-                  <span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>
-                  <span>{{ localeStore.t('Thất Bại', 'Failed') }}</span>
-                </span>
-
-                <span
-                  v-else
-                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-medium bg-red-950/75 text-red-300 border border-red-600/60"
-                  :title="order.note || localeStore.t('Đơn hàng bị Admin hủy thủ công', 'Manually cancelled by admin')"
-                >
-                  <span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>
-                  <span>{{ localeStore.t('Admin Hủy', 'Admin Cancelled') }}</span>
+                  {{ getOrderStatusMeta(order).subLabel }}
                 </span>
               </div>
             </td>

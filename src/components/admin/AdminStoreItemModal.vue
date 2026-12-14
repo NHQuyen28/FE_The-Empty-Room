@@ -16,18 +16,25 @@ import type { AdminStoreItem, StoreItemPayload } from '../../types/admin'
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
 import { getSkinImages, handleSkinImageError } from '../../utils/skinImages'
+import { validateUploadImageFile, getApiErrorMessage } from '../../utils/apiErrors'
 
 const MAX_IMAGES = 4
-const MAX_IMAGE_SIZE_MB = 10
-const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024
+const MIN_SKIN_PRICE = 2000
+const MAX_SKIN_PRICE = 100000000
 const SKIN_KEY_REGEX = /^[a-zA-Z0-9_-]{1,24}$/
 
 const localeStore = useLocaleStore()
 
-const props = defineProps<{
-  isOpen: boolean
-  item: AdminStoreItem | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    isOpen: boolean
+    item: AdminStoreItem | null
+    isSaving?: boolean
+  }>(),
+  {
+    isSaving: false
+  }
+)
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -44,7 +51,8 @@ const form = ref<StoreItemPayload>({
   imageUrl: '',
   imageUrls: [],
   imagePlaceholderText: '',
-  status: 'active'
+  status: 'active',
+  sortOrder: 0
 })
 
 const error = ref('')
@@ -83,7 +91,8 @@ const syncFormFromProps = () => {
       imageUrl: existingImages[0] || '',
       imageUrls: [...existingImages],
       imagePlaceholderText: props.item.imagePlaceholderText || '',
-      status: props.item.status
+      status: props.item.status === 'hidden' ? 'hidden' : 'active',
+      sortOrder: props.item.sortOrder ?? 0
     }
   } else {
     form.value = {
@@ -96,7 +105,8 @@ const syncFormFromProps = () => {
       imageUrl: '',
       imageUrls: [],
       imagePlaceholderText: '',
-      status: 'active'
+      status: 'active',
+      sortOrder: 0
     }
   }
   error.value = ''
@@ -133,32 +143,10 @@ const getSanitizedSkinId = (): string | null => {
   return raw
 }
 
-const readFileAsDataUrl = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      if (event.target?.result) resolve(event.target.result as string)
-      else reject(new Error('Failed to read file'))
-    }
-    reader.onerror = () => reject(new Error('Failed to read file'))
-    reader.readAsDataURL(file)
-  })
-}
-
 const uploadSingleImage = async (file: File, skinId: string): Promise<string | null> => {
-  if (!file.type.startsWith('image/')) {
-    error.value = localeStore.t(
-      'Vui lòng chọn tệp định dạng hình ảnh (PNG, JPG, WEBP).',
-      'Please select an image file (PNG, JPG, WEBP).'
-    )
-    return null
-  }
-
-  if (file.size > MAX_IMAGE_SIZE_BYTES) {
-    error.value = localeStore.t(
-      `Kích thước mỗi ảnh tối đa là ${MAX_IMAGE_SIZE_MB}MB.`,
-      `Maximum size per image is ${MAX_IMAGE_SIZE_MB}MB.`
-    )
+  const validationErr = validateUploadImageFile(file, localeStore.locale)
+  if (validationErr) {
+    error.value = validationErr
     scrollToModalTop()
     return null
   }
@@ -169,13 +157,17 @@ const uploadSingleImage = async (file: File, skinId: string): Promise<string | n
       // Giữ nguyên đường dẫn tương đối (/images/characters/multiplay-characters/{skinId}/...) để đồng bộ dev/prod
       return res.data.url
     }
+    error.value = localeStore.t('Máy chủ không trả về đường dẫn hình ảnh.', 'Server did not return an image URL.')
+    return null
   } catch (err) {
-    console.warn('Lỗi khi tải ảnh skin lên server, dùng base64 local fallback:', err)
-  }
-
-  try {
-    return await readFileAsDataUrl(file)
-  } catch {
+    console.error('Lỗi khi tải ảnh skin lên server:', err)
+    error.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể tải ảnh lên máy chủ. Vui lòng kiểm tra định dạng (PNG/JPG/WEBP) và kích thước <= 10MB.',
+      'Failed to upload image to server. Please check file format (PNG/JPG/WEBP) and size <= 10MB.'
+    )
+    scrollToModalTop()
     return null
   }
 }
@@ -302,6 +294,7 @@ const removeImageAt = (index: number) => {
 }
 
 const handleSave = () => {
+  if (props.isSaving || isUploading.value) return
   if (!form.value.name.trim()) {
     error.value = localeStore.t('Vui lòng nhập tên trang phục.', 'Please enter the character skin name.')
     return
@@ -322,8 +315,31 @@ const handleSave = () => {
     )
     return
   }
-  if (form.value.price < 0) {
-    error.value = localeStore.t('Giá bán trang phục không được âm.', 'Skin price cannot be negative.')
+  if (
+    !Number.isFinite(form.value.price) ||
+    form.value.price < MIN_SKIN_PRICE ||
+    form.value.price > MAX_SKIN_PRICE
+  ) {
+    error.value = localeStore.t(
+      'Giá bán trang phục phải nằm trong khoảng 2.000 – 100.000.000 VNĐ.',
+      'Skin price must be between 2,000 and 100,000,000 VND.'
+    )
+    return
+  }
+
+  if (form.value.status !== 'active' && form.value.status !== 'hidden') {
+    error.value = localeStore.t(
+      'Trạng thái mở bán chỉ chấp nhận "active" hoặc "hidden".',
+      'Listing status must be either "active" or "hidden".'
+    )
+    return
+  }
+
+  if (!form.value.description || !form.value.description.trim()) {
+    error.value = localeStore.t(
+      'Vui lòng nhập mô tả trang phục.',
+      'Please enter a skin description.'
+    )
     return
   }
 
@@ -340,7 +356,9 @@ const handleSave = () => {
   emit('save', {
     ...form.value,
     itemKey: normalizedKey,
+    description: form.value.description.trim(),
     category: 'outfit',
+    sortOrder: Number.isFinite(form.value.sortOrder) ? Math.trunc(form.value.sortOrder as number) : 0,
     imageUrls: normalizedImages,
     imageUrl: normalizedImages[0]
   })
@@ -369,8 +387,10 @@ const handleSave = () => {
         </div>
 
         <button
+          type="button"
+          :disabled="isSaving"
           @click="emit('close')"
-          class="p-1.5 text-zinc-400 hover:text-white hover:bg-[#202736] rounded transition-colors cursor-pointer"
+          class="p-1.5 text-zinc-400 hover:text-white hover:bg-[#202736] rounded transition-colors cursor-pointer disabled:opacity-40"
         >
           <X class="w-5 h-5" />
         </button>
@@ -397,26 +417,35 @@ const handleSave = () => {
           />
         </div>
 
-        <!-- Item Key -->
+        <!-- Item Key (chỉ cho nhập khi tạo mới, khóa khi chỉnh sửa theo BE contract) -->
         <div>
           <label class="block text-xs font-mono uppercase text-zinc-400 mb-1.5">
-            {{ localeStore.t('Mã Trang Phục (Character ID) *', 'Skin Key (Skin ID) *') }}
+            {{
+              item
+                ? localeStore.t('Mã Trang Phục (Character ID — Không thể đổi)', 'Skin Key (Skin ID — Read-only)')
+                : localeStore.t('Mã Trang Phục (Character ID) *', 'Skin Key (Skin ID) *')
+            }}
           </label>
           <input
             v-model="form.itemKey"
             type="text"
             maxlength="24"
+            :disabled="!!item || isSaving"
             :placeholder="localeStore.t('VD: kane, soldier, vanguard, the_boss', 'e.g. kane, soldier, vanguard, the_boss')"
-            class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 font-mono focus:border-amber-400 focus:outline-none placeholder-zinc-500"
+            class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 font-mono focus:border-amber-400 focus:outline-none placeholder-zinc-500 disabled:opacity-60 disabled:cursor-not-allowed"
             required
           />
           <p class="text-[11px] text-zinc-500 font-mono mt-1">
-            {{ localeStore.t('Trùng với Character ID trong Unity (tối đa 24 ký tự: chữ, số, _, -).', 'Matches Unity Character ID (max 24 chars: letters, numbers, _, -).') }}
+            {{
+              item
+                ? localeStore.t('Mã vật phẩm được cố định sau khi tạo để bảo toàn dữ liệu kho đồ người chơi.', 'Item key is immutable after creation to protect player inventory references.')
+                : localeStore.t('Trùng với Character ID trong Unity (tối đa 24 ký tự: chữ, số, _, -).', 'Matches Unity Character ID (max 24 chars: letters, numbers, _, -).')
+            }}
           </p>
         </div>
 
-        <!-- Price & Status -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Price, Status & Sort Order -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs font-mono uppercase text-zinc-400 mb-1.5">
               {{ localeStore.t('Giá Bán (VNĐ) *', 'Price (VND) *') }}
@@ -424,12 +453,14 @@ const handleSave = () => {
             <input
               v-model.number="form.price"
               type="number"
-              step="5000"
-              min="0"
+              step="1000"
+              min="2000"
+              max="100000000"
               placeholder="85000"
               class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-amber-400 font-mono font-bold focus:border-amber-400 focus:outline-none"
               required
             />
+            <p class="text-[10px] text-zinc-500 font-mono mt-1">2.000 – 100.000.000 ₫</p>
           </div>
 
           <div>
@@ -444,16 +475,30 @@ const handleSave = () => {
               <option value="hidden">{{ localeStore.t('Tạm ẩn (HIDDEN)', 'Hidden') }}</option>
             </select>
           </div>
+
+          <div>
+            <label class="block text-xs font-mono uppercase text-zinc-400 mb-1.5">
+              {{ localeStore.t('Thứ Tự Hiển Thị', 'Sort Order') }}
+            </label>
+            <input
+              v-model.number="form.sortOrder"
+              type="number"
+              step="1"
+              placeholder="0"
+              class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 font-mono focus:border-amber-400 focus:outline-none"
+            />
+          </div>
         </div>
 
         <!-- Description -->
         <div>
           <label class="block text-xs font-mono uppercase text-zinc-400 mb-1.5">
-            {{ localeStore.t('Mô Tả & Cốt Truyện Trang Phục', 'Description & Lore') }}
+            {{ localeStore.t('Mô Tả & Cốt Truyện Trang Phục *', 'Description & Lore *') }}
           </label>
           <textarea
             v-model="form.description"
             rows="3"
+            required
             :placeholder="localeStore.t('Mô tả chất liệu, nguồn gốc và hiệu ứng ngoại trang nhân vật trong The Empty Room...', 'Describe material, origin and visual effects in The Empty Room...')"
             class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 focus:border-amber-400 focus:outline-none text-xs leading-relaxed"
           ></textarea>
@@ -474,7 +519,7 @@ const handleSave = () => {
           <input
             ref="fileInputRef"
             type="file"
-            accept="image/*"
+            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
             multiple
             class="hidden"
             @change="handleFileChange"
@@ -484,7 +529,7 @@ const handleSave = () => {
           <input
             ref="replaceInputRef"
             type="file"
-            accept="image/*"
+            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
             class="hidden"
             @change="handleReplaceFileChange"
           />
@@ -614,19 +659,29 @@ const handleSave = () => {
       <div class="p-4 border-t border-[#222732] bg-[#141822] flex items-center justify-end gap-3">
         <button
           type="button"
+          :disabled="isSaving"
           @click="emit('close')"
-          class="px-4 py-2 rounded text-xs font-mono text-zinc-400 hover:text-white hover:bg-[#1f2533] transition-colors cursor-pointer"
+          class="px-4 py-2 rounded text-xs font-mono text-zinc-400 hover:text-white hover:bg-[#1f2533] transition-colors cursor-pointer disabled:opacity-50"
         >
           {{ localeStore.t('Hủy Bỏ', 'Cancel') }}
         </button>
         <button
           type="button"
           @click="handleSave"
-          :disabled="isUploading"
+          :disabled="isUploading || isSaving"
           class="px-5 py-2 rounded text-xs font-mono font-bold bg-amber-400 text-black hover:bg-amber-300 transition-colors flex items-center gap-1.5 shadow-md shadow-amber-400/20 cursor-pointer disabled:opacity-50"
         >
-          <Save class="w-3.5 h-3.5" />
-          <span>{{ item ? localeStore.t('Lưu Thay Đổi', 'Save Changes') : localeStore.t('Thêm Trang Phục Mới', 'Add New Skin') }}</span>
+          <Loader2 v-if="isSaving" class="w-3.5 h-3.5 animate-spin" />
+          <Save v-else class="w-3.5 h-3.5" />
+          <span>
+            {{
+              isSaving
+                ? localeStore.t('Đang lưu...', 'Saving...')
+                : item
+                  ? localeStore.t('Lưu Thay Đổi', 'Save Changes')
+                  : localeStore.t('Thêm Trang Phục Mới', 'Add New Skin')
+            }}
+          </span>
         </button>
       </div>
     </div>

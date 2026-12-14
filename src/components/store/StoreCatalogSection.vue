@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Shirt, Search, ShieldAlert } from 'lucide-vue-next'
+import { Shirt, Search, ShieldAlert, Ticket } from 'lucide-vue-next'
 import type { StoreItem, CheckoutPayload } from '../../types/store'
 import { formatVND } from '../../utils/formatters'
 import { getSkinDefaultImage, handleSkinImageError } from '../../utils/skinImages'
@@ -10,11 +10,13 @@ const localeStore = useLocaleStore()
 
 const props = defineProps<{
   catalogItems: StoreItem[]
+  hasUnusedTicket?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'inspect', item: StoreItem): void
   (e: 'buy', payload: CheckoutPayload): void
+  (e: 'openRedeem'): void
 }>()
 
 const searchQuery = ref('')
@@ -40,8 +42,24 @@ const filteredItems = computed(() => {
         <span>{{ localeStore.t('BỘ SƯU TẬP TRANG PHỤC NHÂN VẬT', 'CHARACTER SKIN COLLECTION') }}</span>
       </h2>
 
-      <!-- Bộ Lọc & Tìm Kiếm -->
+      <!-- Bộ Lọc, Tìm Kiếm & Nút Đổi Mã Quà Tặng -->
       <div class="flex flex-wrap items-center gap-3">
+        <!-- Nút Nhập Mã Quà Tặng (Redeem Ticket) -->
+        <button
+          type="button"
+          @click="emit('openRedeem')"
+          class="relative px-3.5 py-2 border border-backrooms-yellow bg-backrooms-dark hover:bg-backrooms-yellow hover:text-black text-backrooms-yellow text-xs sm:text-sm font-mono font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2 shrink-0"
+          :title="localeStore.t('Nhập mã quà tặng XXXX-XXXX đổi trang phục', 'Enter XXXX-XXXX gift code to redeem a skin')"
+        >
+          <Ticket class="w-4 h-4 shrink-0" />
+          <span>{{ localeStore.t('NHẬP MÃ QUÀ TẶNG', 'REDEEM CODE') }}</span>
+          <span
+            v-if="hasUnusedTicket"
+            class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
+            :title="localeStore.t('Bạn đang giữ 1 mã quà tặng chưa dùng', 'You have 1 unused gift code')"
+          ></span>
+        </button>
+
         <!-- Search -->
         <div class="relative">
           <Search class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -118,6 +136,7 @@ const filteredItems = computed(() => {
                 description: item.description,
                 imagePlaceholderText: item.imagePlaceholderText,
                 imageUrl: getSkinDefaultImage(item),
+                version: item.version ?? null,
                 updatedAt: item.updatedAt || item.createdAt || null
               })"
               class="px-3 py-1 border border-backrooms-yellow bg-backrooms-yellow hover:bg-white hover:border-white text-black font-bold text-[11px] leading-tight font-mono uppercase tracking-wide whitespace-nowrap transition cursor-pointer shadow"

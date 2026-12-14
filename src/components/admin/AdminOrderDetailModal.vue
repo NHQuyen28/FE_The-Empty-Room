@@ -16,10 +16,12 @@ import type { AdminOrder, PaymentStatus } from '../../types/admin'
 import { formatVND, formatDate } from '../../utils/formatters'
 import {
   getAdminOrderStatus,
+  getAdminOrderStatusMeta,
   canAdminCancelOrder,
   getRemainingMs,
   isOrderExpired,
-  formatCountdownMMSS
+  formatCountdownMMSS,
+  isRawQrPayload
 } from '../../utils/paymentStatus'
 import { useLocaleStore } from '../../stores/locale'
 
@@ -65,6 +67,7 @@ onUnmounted(() => {
 })
 
 const orderStatus = computed<PaymentStatus>(() => getAdminOrderStatus(props.order))
+const orderStatusMeta = computed(() => getAdminOrderStatusMeta(props.order, localeStore.locale, nowTick.value))
 
 const canCancelThisOrder = computed(() => {
   if (props.allowCancel === false) return false
@@ -80,25 +83,10 @@ const pendingCountdownText = computed(() => {
   return rem !== null ? `${localeStore.t('Còn lại', 'Remaining')} ${formatCountdownMMSS(rem)}` : null
 })
 
-// Chỉ hiển thị hộp lý do đối với đơn thất bại / bị hủy; bỏ qua note dạng chuỗi EMVCo QR thô nếu có ở dữ liệu cũ
-const isRawQrPayload = (text: string) => /^000201/.test(text.trim())
-
 const resolvedOrderReason = computed(() => {
   const rawNote = props.order?.note?.trim() || ''
   if (rawNote && !isRawQrPayload(rawNote)) return rawNote
-  if (orderStatus.value === 'failed') {
-    return localeStore.t(
-      'Giao dịch thất bại hoặc quá thời hạn thanh toán (5 phút).',
-      'Transaction failed or exceeded the 5-minute payment window.'
-    )
-  }
-  if (orderStatus.value === 'cancel') {
-    return localeStore.t(
-      'Đơn hàng đã bị quản trị viên hủy thủ công.',
-      'Order was manually cancelled by an administrator.'
-    )
-  }
-  return ''
+  return orderStatusMeta.value.subLabel
 })
 
 const shouldShowReasonBox = computed(
@@ -145,32 +133,18 @@ const shouldShowReasonBox = computed(
               <ShoppingBag class="w-3.5 h-3.5 text-amber-400" />
               <span>{{ localeStore.t('Chi Tiết Mặt Hàng', 'Item Details') }}</span>
             </h4>
-            <!-- Trạng thái thanh toán gọn -->
+            <!-- Trạng thái thanh toán chi tiết -->
             <span
               :class="[
-                'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-mono font-semibold border',
-                orderStatus === 'success'
-                  ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-300'
-                  : orderStatus === 'pending'
-                    ? 'bg-sky-950/60 border-sky-500/50 text-sky-300'
-                    : 'bg-red-950/70 border-red-600/60 text-red-300'
+                'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-mono font-semibold',
+                orderStatusMeta.badgeClass
               ]"
             >
               <CheckCircle2 v-if="orderStatus === 'success'" class="w-3.5 h-3.5 text-emerald-400" />
               <Clock v-else-if="orderStatus === 'pending'" class="w-3.5 h-3.5 text-sky-400" />
-              <XCircle v-else-if="orderStatus === 'failed'" class="w-3.5 h-3.5 text-red-400" />
-              <Ban v-else class="w-3.5 h-3.5 text-red-400" />
-              <span>
-                {{
-                  orderStatus === 'success'
-                    ? localeStore.t('Thành công', 'Success')
-                    : orderStatus === 'pending'
-                      ? localeStore.t('Đang chờ', 'Pending')
-                      : orderStatus === 'failed'
-                        ? localeStore.t('Thất bại', 'Failed')
-                        : localeStore.t('Admin hủy', 'Admin Cancelled')
-                }}
-              </span>
+              <Ban v-else-if="orderStatus === 'cancel' || orderStatusMeta.isUserCancelled" class="w-3.5 h-3.5 text-amber-400" />
+              <XCircle v-else class="w-3.5 h-3.5 text-red-400" />
+              <span>{{ orderStatusMeta.label }}</span>
             </span>
           </div>
 

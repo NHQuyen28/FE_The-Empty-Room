@@ -12,44 +12,78 @@ import type {
 } from '../types/auth'
 import { authService } from '../services/authService'
 import { isLocalhost } from '../utils/env'
+import {
+  AUTH_TOKEN_KEY,
+  AUTH_USER_KEY,
+  clearStoredAuth,
+  getLastAuthHeartbeatAt,
+  getOrCreateWebDeviceId,
+  getStoredAuthToken,
+  getStoredAuthUser,
+  setStoredAuth,
+  setStoredAuthUser,
+  touchAuthHeartbeat
+} from '../utils/authStorage'
 
 export const useAuthStore = defineStore('auth', () => {
-  // Dọn dữ liệu đăng nhập cũ còn sót ở localStorage và chỉ đọc phiên hiện tại từ sessionStorage
-  localStorage.removeItem('ter_auth_token')
-  localStorage.removeItem('ter_auth_user')
-  const storedToken = sessionStorage.getItem('ter_auth_token')
-  const storedUser = sessionStorage.getItem('ter_auth_user')
+  const storedToken = getStoredAuthToken()
+  const storedUser = getStoredAuthUser()
 
-  let parsedUser: AuthUser | null = null
-  if (storedUser) {
-    try {
-      parsedUser = JSON.parse(storedUser)
-    } catch {
-      parsedUser = null
-      sessionStorage.removeItem('ter_auth_user')
-      sessionStorage.removeItem('ter_auth_token')
-    }
-  }
-
-  const token = ref<string | null>(storedToken && parsedUser ? storedToken : null)
-  const user = ref<AuthUser | null>(storedToken && parsedUser ? parsedUser : null)
+  const token = ref<string | null>(storedToken && storedUser ? storedToken : null)
+  const user = ref<AuthUser | null>(storedToken && storedUser ? storedUser : null)
   const banInfo = ref<UserBanInfo | null>(null)
   const isInitializing = ref(false)
 
   const isAuthenticated = computed(() => !!token.value && !!user.value)
-  const isAdmin = computed(() => user.value?.role?.toLowerCase() === 'admin')
+  const isAdmin = computed(
+    () =>
+      user.value?.role?.toLowerCase() === 'admin' &&
+      (user.value?.status?.toUpperCase() || 'ACTIVE') === 'ACTIVE'
+  )
 
   const HEARTBEAT_INTERVAL_MS = 30_000
-  let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  const HEARTBEAT_DEDUP_MS = 20_000
+  const STALE_SESSION_VERIFY_MS = 60_000
 
-  const sendWebHeartbeat = async () => {
-    if (!token.value || (isLocalhost() && token.value === 'demo-localhost-token')) {
-      return
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  let bootVerifyDone = false
+  let bootVerifyPromise: Promise<boolean> | null = null
+  let listenersAttached = false
+
+  const isDemoSession = () => isLocalhost() && token.value === 'demo-localhost-token'
+
+  const clearLocalSessionState = () => {
+    stopHeartbeat()
+    user.value = null
+    token.value = null
+    banInfo.value = null
+    clearStoredAuth()
+  }
+
+  const sendWebHeartbeat = async (options?: { force?: boolean; silent?: boolean }): Promise<boolean> => {
+    if (!token.value || isDemoSession()) {
+      return false
     }
+
+    if (!options?.force) {
+      const elapsed = Date.now() - getLastAuthHeartbeatAt()
+      if (elapsed >= 0 && elapsed < HEARTBEAT_DEDUP_MS) {
+        return true
+      }
+    }
+
     try {
-      await authService.heartbeat({ platform: 'web' })
-    } catch {
-      // 401 is handled globally by the axios interceptor via the ter:unauthorized event.
+      await authService.heartbeat({ silent: options?.silent })
+      touchAuthHeartbeat()
+      return true
+    } catch (err: any) {
+      if (err?.status === 401 && options?.silent) {
+        clearLocalSessionState()
+        return false
+      }
+      // Non-silent 401 is handled globally by the axios interceptor via ter:unauthorized.
+      // Temporary network / 5xx errors keep local session intact.
+      return Boolean(token.value && user.value)
     }
   }
 
@@ -62,7 +96,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const startHeartbeat = () => {
     stopHeartbeat()
-    if (typeof window === 'undefined' || !token.value || (isLocalhost() && token.value === 'demo-localhost-token')) {
+    if (typeof window === 'undefined' || !token.value || isDemoSession()) {
       return
     }
     heartbeatTimer = setInterval(() => {
@@ -70,6 +104,100 @@ export const useAuthStore = defineStore('auth', () => {
     }, HEARTBEAT_INTERVAL_MS)
   }
 
+  /**
+   * Kiểm tra phiên đã lưu trong localStorage khi mở lại trình duyệt:
+   * - Nếu mới đóng/mở lại (< 60s): giữ phiên ngay, chạy heartbeat nền để gia hạn TTL 90s trên BE -> không bị lỗi "Phiên đăng nhập trùng".
+   * - Nếu đã đóng trình duyệt lâu (> 60s): xác minh thầm lặng với BE; nếu đã hết hạn 90s thì dọn sạch phiên cục bộ trước khi vào /login.
+   */
+  const verifySessionOnBoot = async (): Promise<boolean> => {
+    if (bootVerifyDone) {
+      return isAuthenticated.value
+    }
+    if (bootVerifyPromise) {
+      return bootVerifyPromise
+    }
+
+    bootVerifyPromise = (async () => {
+      try {
+        if (!token.value || !user.value) {
+          return false
+        }
+        if (isDemoSession()) {
+          return true
+        }
+
+        const lastBeat = getLastAuthHeartbeatAt()
+        const ageMs = lastBeat > 0 ? Date.now() - lastBeat : Number.POSITIVE_INFINITY
+
+        if (ageMs > STALE_SESSION_VERIFY_MS) {
+          isInitializing.value = true
+          try {
+            const alive = await sendWebHeartbeat({ force: true, silent: true })
+            if (alive) {
+              startHeartbeat()
+            }
+            return alive
+          } finally {
+            isInitializing.value = false
+          }
+        }
+
+        // Mở lại trình duyệt nhanh (< 60s) hoặc F5: gia hạn ngay ở nền để BE giữ sống phiên
+        startHeartbeat()
+        if (ageMs >= 10_000) {
+          void sendWebHeartbeat({ force: true, silent: true })
+        }
+        return true
+      } finally {
+        bootVerifyDone = true
+        bootVerifyPromise = null
+      }
+    })()
+
+    return bootVerifyPromise
+  }
+
+  const attachBrowserListeners = () => {
+    if (typeof window === 'undefined' || listenersAttached) return
+    listenersAttached = true
+
+    // Khi quay lại tab từ nền (tránh Chrome throttle setInterval làm hết TTL 90s)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && token.value && !isDemoSession()) {
+        const elapsed = Date.now() - getLastAuthHeartbeatAt()
+        if (elapsed >= 25_000) {
+          void sendWebHeartbeat({ force: true })
+        }
+      }
+    })
+
+    // Đồng bộ đăng nhập / đăng xuất giữa các tab trong cùng một trình duyệt
+    window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key !== AUTH_TOKEN_KEY && event.key !== AUTH_USER_KEY && event.key !== null) {
+        return
+      }
+      const nextToken = getStoredAuthToken()
+      const nextUser = getStoredAuthUser()
+      const hadAuth = Boolean(token.value && user.value)
+
+      if (!nextToken || !nextUser) {
+        stopHeartbeat()
+        token.value = null
+        user.value = null
+        banInfo.value = null
+        if (hadAuth) {
+          window.dispatchEvent(new CustomEvent('ter:session-synced-logout'))
+        }
+      } else {
+        token.value = nextToken
+        user.value = nextUser
+        banInfo.value = null
+        startHeartbeat()
+      }
+    })
+  }
+
+  attachBrowserListeners()
   if (token.value && user.value) {
     startHeartbeat()
   }
@@ -78,12 +206,9 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = authUser
     token.value = authToken
     banInfo.value = null
+    bootVerifyDone = true
 
-    sessionStorage.setItem('ter_auth_user', JSON.stringify(authUser))
-    sessionStorage.setItem('ter_auth_token', authToken)
-    localStorage.removeItem('ter_auth_user')
-    localStorage.removeItem('ter_auth_token')
-
+    setStoredAuth(authUser, authToken)
     startHeartbeat()
   }
 
@@ -112,7 +237,8 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const res = await authService.login({
         ...payload,
-        platform: payload.platform ?? 'web'
+        platform: payload.platform ?? 'web',
+        deviceId: payload.deviceId ?? getOrCreateWebDeviceId()
       })
       if (res.data?.token && res.data?.user) {
         setAuth(res.data.user, res.data.token)
@@ -147,7 +273,7 @@ export const useAuthStore = defineStore('auth', () => {
   // Tải lại thông tin cá nhân từ máy chủ
   const fetchProfile = async () => {
     if (!token.value) return null
-    if (isLocalhost() && token.value === 'demo-localhost-token') {
+    if (isDemoSession()) {
       return user.value
     }
     try {
@@ -157,9 +283,7 @@ export const useAuthStore = defineStore('auth', () => {
           ...user.value,
           ...res.data
         }
-        if (sessionStorage.getItem('ter_auth_token')) {
-          sessionStorage.setItem('ter_auth_user', JSON.stringify(user.value))
-        }
+        setStoredAuthUser(user.value)
       }
       return res.data
     } catch (err: any) {
@@ -178,7 +302,7 @@ export const useAuthStore = defineStore('auth', () => {
         ...user.value,
         ...res.data
       }
-      sessionStorage.setItem('ter_auth_user', JSON.stringify(user.value))
+      setStoredAuthUser(user.value)
     }
     return res.data
   }
@@ -197,26 +321,20 @@ export const useAuthStore = defineStore('auth', () => {
       if (!user.value.ownedItemKeys.includes(itemKey)) {
         user.value.ownedItemKeys.push(itemKey)
       }
-      sessionStorage.setItem('ter_auth_user', JSON.stringify(user.value))
+      setStoredAuthUser(user.value)
     }
   }
 
   const logout = async (options?: { skipApi?: boolean }) => {
     stopHeartbeat()
     try {
-      if (!options?.skipApi && token.value && !(isLocalhost() && token.value === 'demo-localhost-token')) {
-        await authService.logout({ platform: 'web' })
+      if (!options?.skipApi && token.value && !isDemoSession()) {
+        await authService.logout()
       }
     } catch {
       // Vẫn xóa phiên cục bộ nếu token hết hạn hoặc mất kết nối
     } finally {
-      user.value = null
-      token.value = null
-      banInfo.value = null
-      localStorage.removeItem('ter_auth_user')
-      localStorage.removeItem('ter_auth_token')
-      sessionStorage.removeItem('ter_auth_user')
-      sessionStorage.removeItem('ter_auth_token')
+      clearLocalSessionState()
     }
   }
 
@@ -232,6 +350,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     isAdmin,
     setAuth,
+    verifySessionOnBoot,
     register,
     verifyOtp,
     login,

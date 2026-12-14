@@ -12,15 +12,18 @@ import {
   Clock,
   XCircle,
   Ban,
-  RefreshCw
+  RefreshCw,
+  AlertTriangle
 } from 'lucide-vue-next'
 import RetroModal from '../common/RetroModal.vue'
 import { formatVND } from '../../utils/formatters'
 import {
   PAYMENT_EXPIRY_FALLBACK_MS,
   formatCountdownMMSS,
-  normalizePaymentStatus
+  normalizePaymentStatus,
+  isUserInitiatedCancelNote
 } from '../../utils/paymentStatus'
+import { API_ERROR_CODES, getApiErrorMessage, getErrorCode } from '../../utils/apiErrors'
 import { useLocaleStore } from '../../stores/locale'
 import type { CheckoutPayload, PaymentResponse, PaymentStatus } from '../../types/store'
 import { storeService } from '../../services/storeService'
@@ -57,6 +60,93 @@ const vietqrCardFailed = ref(false)
 const copiedField = ref<string | null>(null)
 const remainingMs = ref<number>(PAYMENT_EXPIRY_FALLBACK_MS)
 const isVerifyingExpiry = ref(false)
+
+// Xác nhận khi người chơi bấm tắt (X / click ngoài) hoặc bấm Hủy giao dịch lúc đang có mã QR pending
+const isCancelConfirmOpen = ref(false)
+const isCancellingByUser = ref(false)
+const cancelErrorMessage = ref('')
+const cancelEndpointUnsupported = ref(false)
+
+const isUserCancelledState = computed(() => isUserInitiatedCancelNote(props.paymentNote))
+
+const handleModalCloseRequest = () => {
+  if (isCancellingByUser.value) return
+  if (props.paymentStatus === 'pending' && props.checkoutOrderCode) {
+    cancelErrorMessage.value = ''
+    cancelEndpointUnsupported.value = false
+    isCancelConfirmOpen.value = true
+    return
+  }
+  emit('close')
+}
+
+const openCancelConfirm = () => {
+  if (isCancellingByUser.value) return
+  cancelErrorMessage.value = ''
+  cancelEndpointUnsupported.value = false
+  isCancelConfirmOpen.value = true
+}
+
+const closeWithoutCancelling = () => {
+  if (isCancellingByUser.value) return
+  isCancelConfirmOpen.value = false
+  cancelErrorMessage.value = ''
+  cancelEndpointUnsupported.value = false
+  emit('close')
+}
+
+const confirmCancelOrderByUser = async () => {
+  if (!props.checkoutOrderCode || isCancellingByUser.value) return
+  isCancellingByUser.value = true
+  cancelErrorMessage.value = ''
+  cancelEndpointUnsupported.value = false
+
+  const userCancelReason = 'Người chơi chủ động hủy giao dịch trên màn hình QR.'
+  try {
+    const res = await storeService.cancelMyOrder(props.checkoutOrderCode, userCancelReason)
+    stopTimers()
+    isCancelConfirmOpen.value = false
+    emit('cancel', res.data || undefined, res.data?.note || userCancelReason)
+  } catch (err: any) {
+    const status = err?.status || err?.response?.status
+    const code = getErrorCode(err)
+
+    // Nếu đơn vừa kịp thanh toán/hết hạn trước 1 giây -> đồng bộ trạng thái thật từ BE
+    if (status === 409 || code === API_ERROR_CODES.ORDER_ALREADY_TERMINAL) {
+      const latest = await checkOrderStatusOnce(props.checkoutOrderCode)
+      if (latest && applyTerminalStatus(latest)) {
+        isCancelConfirmOpen.value = false
+        return
+      }
+      cancelErrorMessage.value = getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Đơn hàng đã chuyển sang trạng thái kết thúc.',
+        'Order is already in a terminal state.'
+      )
+      return
+    }
+
+    // Trường hợp BE chưa deploy endpoint POST /api/payments/{orderCode}/cancel (404/405)
+    if (status === 404 || status === 405) {
+      cancelEndpointUnsupported.value = true
+      cancelErrorMessage.value = localeStore.t(
+        'Máy chủ Backend chưa kích hoạt API tự hủy đơn (POST /api/payments/{orderCode}/cancel). Bạn có thể đóng tạm cửa sổ QR — đơn sẽ tự chuyển Hết hạn sau 5 phút nếu không chuyển khoản, hoặc hủy trực tiếp trên trang PayOS.',
+        'Backend has not enabled self-cancel API (POST /api/payments/{orderCode}/cancel) yet. You can close this window temporarily — the order will auto-expire in 5 minutes if unpaid, or cancel directly on PayOS.'
+      )
+      return
+    }
+
+    cancelErrorMessage.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể hủy đơn hàng ngay lúc này. Vui lòng thử lại.',
+      'Unable to cancel this order right now. Please try again.'
+    )
+  } finally {
+    isCancellingByUser.value = false
+  }
+}
 
 let pollingTimer: ReturnType<typeof setInterval> | null = null
 let countdownTimer: ReturnType<typeof setInterval> | null = null
@@ -422,17 +512,12 @@ const handleWindowMessage = async (event: MessageEvent) => {
     : ''
 
   if (unityPayment === 'cancel' || unityPayment === 'failed') {
-    const cancelNote = localeStore.t(
-      'Bạn đã hủy giao dịch trên cổng thanh toán PayOS.',
-      'You cancelled the transaction on the PayOS payment gateway.'
-    )
+    // BE GET /api/payments/cancel không mutate DB -> chỉ đồng bộ trạng thái thật qua polling
     const order = await checkOrderStatusOnce(props.checkoutOrderCode)
-    if (order && applyTerminalStatus(order, cancelNote)) {
-      return
+    if (order) {
+      applyTerminalStatus(order)
     }
-    stopTimers()
-    emit('failed', order || undefined, order?.note || cancelNote)
-  } else if (unityPayment === 'success') {
+  } else if (unityPayment === 'success' || unityPayment === 'return') {
     const order = await checkOrderStatusOnce(props.checkoutOrderCode)
     if (order) {
       applyTerminalStatus(order)
@@ -450,6 +535,9 @@ watch(
   () => [props.isOpen, props.paymentStatus, props.checkoutOrderCode, props.expiryTime] as const,
   ([open, status, orderCode]) => {
     stopTimers()
+    isCancelConfirmOpen.value = false
+    cancelErrorMessage.value = ''
+    cancelEndpointUnsupported.value = false
     window.removeEventListener('message', handleWindowMessage)
     document.removeEventListener('visibilitychange', handleVisibilityChange)
 
@@ -477,7 +565,7 @@ onUnmounted(() => {
     :subtitle="localeStore.t('Quét mã VietQR chuẩn ngân hàng hoặc thanh toán trực tiếp qua cổng PayOS', 'Scan the VietQR code or pay directly via PayOS')"
     max-width="max-w-[94vw] sm:max-w-lg md:max-w-xl"
     :disable-crt="true"
-    @close="emit('close')"
+    @close="handleModalCloseRequest"
   >
     <div v-if="checkoutItem" class="space-y-4 text-xs font-mono">
       <!-- KHI ĐƠN HÀNG ĐANG CHỜ THANH TOÁN -->
@@ -648,8 +736,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- NÚT CHUYỂN TRỰC TIẾP SANG PAYOS GATEWAY -->
-        <div class="pt-1">
+        <!-- NÚT CHUYỂN TRỰC TIẾP SANG PAYOS GATEWAY & NÚT HỦY GIAO DỊCH -->
+        <div class="pt-1 space-y-2">
           <button
             type="button"
             @click="openPayOSGateway"
@@ -659,6 +747,85 @@ onUnmounted(() => {
             <span>{{ localeStore.t('KHÔNG THANH TOÁN ĐƯỢC TRÊN QR? THỬ THANH TOÁN TRÊN PAYOS', 'CANNOT PAY VIA QR? TRY PAYOS GATEWAY') }}</span>
             <ExternalLink class="w-4 h-4 text-black shrink-0" />
           </button>
+
+          <button
+            type="button"
+            @click="openCancelConfirm"
+            class="w-full py-2 border border-red-500/40 bg-red-950/30 hover:bg-red-950/60 hover:border-red-400 text-red-300 font-bold uppercase tracking-wider transition cursor-pointer flex items-center justify-center gap-2 text-[11px] rounded"
+          >
+            <Ban class="w-3.5 h-3.5 shrink-0" />
+            <span>{{ localeStore.t('HỦY GIAO DỊCH NÀY', 'CANCEL THIS PAYMENT') }}</span>
+          </button>
+        </div>
+
+        <!-- HỘP THOẠI XÁC NHẬN KHI BẤM TẮT (X) HOẶC HỦY GIAO DỊCH -->
+        <div
+          v-if="isCancelConfirmOpen"
+          class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/85 backdrop-blur-xs"
+          @click.self="!isCancellingByUser && (isCancelConfirmOpen = false)"
+        >
+          <div class="bg-[#0d0f14] border-2 border-red-500/60 rounded max-w-md w-full p-5 space-y-4 shadow-2xl text-xs font-mono">
+            <div class="flex items-start gap-3">
+              <div class="p-2 rounded bg-red-950/80 border border-red-500/50 text-red-400 shrink-0">
+                <AlertTriangle class="w-5 h-5" />
+              </div>
+              <div class="space-y-1.5 min-w-0">
+                <h4 class="text-sm font-bold text-white uppercase tracking-wide">
+                  {{ localeStore.t('XÁC NHẬN HỦY THANH TOÁN?', 'CONFIRM CANCEL PAYMENT?') }}
+                </h4>
+                <p class="text-gray-300 leading-relaxed">
+                  {{
+                    localeStore.t(
+                      `Đơn hàng #TER-${checkoutOrderCode} đang chờ thanh toán. Nếu bạn xác nhận hủy, mã QR này sẽ bị vô hiệu hóa ngay trên hệ thống và đồng bộ trạng thái "Khách Đã Hủy" bên quản trị.`,
+                      `Order #TER-${checkoutOrderCode} is currently awaiting payment. If you confirm cancellation, this QR code will be invalidated and synced as "User Cancelled" to the Admin console.`
+                    )
+                  }}
+                </p>
+              </div>
+            </div>
+
+            <div v-if="cancelErrorMessage" class="p-2.5 rounded bg-red-950/60 border border-red-500/40 text-red-200 text-[11px] leading-relaxed">
+              {{ cancelErrorMessage }}
+            </div>
+
+            <div class="flex flex-col gap-2 pt-2 border-t border-backrooms-border/70">
+              <button
+                v-if="!cancelEndpointUnsupported"
+                type="button"
+                :disabled="isCancellingByUser"
+                @click="confirmCancelOrderByUser"
+                class="w-full py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 rounded"
+              >
+                <Ban class="w-3.5 h-3.5" />
+                <span>
+                  {{
+                    isCancellingByUser
+                      ? localeStore.t('ĐANG HỦY ĐƠN HÀNG...', 'CANCELLING ORDER...')
+                      : localeStore.t('XÁC NHẬN HỦY ĐƠN HÀNG', 'CONFIRM CANCEL ORDER')
+                  }}
+                </span>
+              </button>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  :disabled="isCancellingByUser"
+                  @click="isCancelConfirmOpen = false"
+                  class="py-2 bg-backrooms-yellow hover:bg-white text-black font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 rounded"
+                >
+                  {{ localeStore.t('TIẾP TỤC THANH TOÁN', 'CONTINUE PAYMENT') }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="isCancellingByUser"
+                  @click="closeWithoutCancelling"
+                  class="py-2 border border-backrooms-border bg-backrooms-surface hover:border-gray-400 text-gray-300 hover:text-white font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 rounded"
+                >
+                  {{ localeStore.t('ĐÓNG TẠM (GIỮ ĐƠN)', 'CLOSE (KEEP PENDING)') }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -751,22 +918,31 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- KHI ĐƠN HÀNG BỊ QUẢN TRỊ VIÊN HỦY THỦ CÔNG -->
+      <!-- KHI ĐƠN HÀNG ĐÃ BỊ HỦY (BỞI NGƯỜI CHƠI HOẶC QUẢN TRỊ VIÊN) -->
       <div v-else class="text-center space-y-4 py-4 sm:py-5">
         <div class="w-14 h-14 mx-auto rounded-full bg-orange-950 border-2 border-orange-500 flex items-center justify-center text-orange-400 shadow-xl">
           <Ban class="w-9 h-9" />
         </div>
         <div class="space-y-1.5">
           <h3 class="text-lg sm:text-xl font-bold text-orange-300 font-classic tracking-wider">
-            {{ localeStore.t('ĐƠN HÀNG ĐÃ BỊ QUẢN TRỊ VIÊN HỦY', 'ORDER CANCELLED BY ADMIN') }}
+            {{
+              isUserCancelledState
+                ? localeStore.t('ĐƠN HÀNG ĐÃ ĐƯỢC HỦY', 'ORDER CANCELLED')
+                : localeStore.t('ĐƠN HÀNG ĐÃ BỊ QUẢN TRỊ VIÊN HỦY', 'ORDER CANCELLED BY ADMIN')
+            }}
           </h3>
           <p class="text-xs text-gray-300 leading-relaxed max-w-md mx-auto">
             {{
               paymentNote ||
-              localeStore.t(
-                'Đơn hàng này đã bị quản trị viên hủy trong quá trình xử lý. Vui lòng không chuyển khoản theo mã QR cũ.',
-                'This order was manually cancelled by an administrator. Please do not transfer funds using the old QR code.'
-              )
+              (isUserCancelledState
+                ? localeStore.t(
+                    'Bạn đã hủy giao dịch này. Vui lòng không chuyển khoản theo mã QR cũ.',
+                    'You cancelled this transaction. Please do not transfer funds using the old QR code.'
+                  )
+                : localeStore.t(
+                    'Đơn hàng này đã bị quản trị viên hủy trong quá trình xử lý. Vui lòng không chuyển khoản theo mã QR cũ.',
+                    'This order was manually cancelled by an administrator. Please do not transfer funds using the old QR code.'
+                  ))
             }}
           </p>
           <span v-if="checkoutOrderCode" class="text-[10px] text-orange-400/90 block pt-1 font-mono">
@@ -776,9 +952,27 @@ onUnmounted(() => {
 
         <div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
           <button
+            v-if="isUserCancelledState"
             type="button"
+            :disabled="isRetrying"
+            @click="emit('retry')"
+            class="w-full sm:w-auto px-5 py-2.5 bg-backrooms-yellow hover:bg-white text-black font-bold uppercase tracking-wider transition cursor-pointer shadow-lg inline-flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': isRetrying }" />
+            <span>
+              {{
+                isRetrying
+                  ? localeStore.t('ĐANG TẠO ĐƠN MỚI...', 'CREATING NEW ORDER...')
+                  : localeStore.t('MUA LẠI TRANG PHỤC NÀY', 'BUY AGAIN')
+              }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            :disabled="isRetrying"
             @click="emit('close')"
-            class="w-full sm:w-auto px-5 py-2.5 border border-backrooms-border bg-backrooms-surface hover:border-backrooms-yellow text-gray-200 hover:text-backrooms-yellow font-bold uppercase tracking-wider transition cursor-pointer"
+            class="w-full sm:w-auto px-5 py-2.5 border border-backrooms-border bg-backrooms-surface hover:border-backrooms-yellow text-gray-200 hover:text-backrooms-yellow font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-60"
           >
             {{ localeStore.t('QUAY LẠI CỬA HÀNG', 'BACK TO STORE') }}
           </button>

@@ -15,6 +15,7 @@ import { useLocaleStore } from '../../stores/locale'
 import { isLocalhost } from '../../utils/env'
 import { sampleProfileUser } from '../../data/samples'
 import { getTranslatedText } from '../../utils/autoTranslate'
+import { API_ERROR_CODES, getApiErrorMessage, getErrorCode } from '../../utils/apiErrors'
 import TerminalAlert from '../../components/common/TerminalAlert.vue'
 import RetroButton from '../../components/common/RetroButton.vue'
 import ForgotPasswordModal from '../../components/auth/ForgotPasswordModal.vue'
@@ -56,6 +57,18 @@ onMounted(() => {
     notificationMessage.value = localeStore.t(
       '[ĐỔI MẬT KHẨU THÀNH CÔNG] Mật khẩu mới đã được cập nhật an toàn. Vui lòng đăng nhập lại.',
       '[PASSWORD RESET SUCCESSFUL] Your new password has been updated securely. Please sign in again.'
+    )
+  }
+  if (route.query.passwordChanged === 'true') {
+    notificationMessage.value = localeStore.t(
+      '[ĐỔI MẬT KHẨU THÀNH CÔNG] Toàn bộ phiên đăng nhập cũ đã được thu hồi để bảo mật. Vui lòng đăng nhập lại bằng mật khẩu mới.',
+      '[PASSWORD CHANGED] All previous sessions have been revoked for security. Please sign in with your new password.'
+    )
+  }
+  if (route.query.reason === 'session_revoked') {
+    errorMessage.value = localeStore.t(
+      '[PHIÊN ĐÃ BỊ THU HỒI] Phiên đăng nhập của bạn đã hết hạn, bị đăng xuất hoặc bị thu hồi do thay đổi bảo mật/quyền hạn. Vui lòng đăng nhập lại.',
+      '[SESSION REVOKED] Your session expired or was revoked due to security or permission changes. Please sign in again.'
     )
   }
   if (route.query.forgot === 'true') {
@@ -100,7 +113,9 @@ const handleLogin = async () => {
       router.push(redirectPath)
     }
   } catch (err: any) {
-    if (err?.requiresVerification || err?.data?.requiresVerification) {
+    const errCode = getErrorCode(err)
+
+    if (errCode === API_ERROR_CODES.AUTH_UNVERIFIED || err?.requiresVerification || err?.data?.requiresVerification) {
       const unverifiedEmail = err?.email || err?.data?.email || loginData.value.usernameOrEmail.trim()
       notificationMessage.value = localeStore.t(
         '[CHƯA XÁC THỰC EMAIL] Tài khoản chưa kích hoạt. Đang chuyển hướng sang trang xác minh OTP...',
@@ -120,23 +135,23 @@ const handleLogin = async () => {
     }
 
     const ban = err?.banInfo || err?.data?.banInfo || authStore.banInfo
-    if (ban) {
+    if (errCode === API_ERROR_CODES.AUTH_BANNED || ban) {
       errorMessage.value = localeStore.t(
-        `[TRUY CẬP BỊ TỪ CHỐI] Tài khoản này đã bị khóa: ${ban.reason}. Thời hạn: ${ban.durationText || 'Vĩnh viễn'}.${ban.note ? ' Ghi chú: ' + ban.note : ''}`,
-        `[ACCESS DENIED] This account has been suspended: ${ban.reason}. Duration: ${ban.durationText || 'Permanent'}.${ban.note ? ' Note: ' + ban.note : ''}`
+        `[TRUY CẬP BỊ TỪ CHỐI] Tài khoản này đã bị khóa: ${ban?.reason || err?.message || 'Vi phạm điều khoản'}. Thời hạn: ${ban?.durationText || 'Vĩnh viễn'}.${ban?.note ? ' Ghi chú: ' + ban.note : ''}`,
+        `[ACCESS DENIED] This account has been suspended: ${ban?.reason || err?.message || 'Terms violation'}. Duration: ${ban?.durationText || 'Permanent'}.${ban?.note ? ' Note: ' + ban.note : ''}`
       )
-    } else if (err?.status === 409) {
+    } else if (errCode === API_ERROR_CODES.ALREADY_ONLINE || err?.status === 409) {
       errorMessage.value = localeStore.t(
-        `[PHIÊN ĐĂNG NHẬP TRÙNG] ${err?.message || 'Tài khoản này đang đăng nhập trên một trình duyệt web khác. Vui lòng đăng xuất phiên cũ trước khi tiếp tục.'}`,
-        `[CONCURRENT SESSION] ${err?.message || 'This account is currently signed in on another web session. Please log out there before continuing.'}`
+        `[PHIÊN ĐĂNG NHẬP TRÙNG] ${err?.message || 'Tài khoản này đang đăng nhập trên một trình duyệt web khác. Vui lòng đăng xuất phiên cũ hoặc chờ 90 giây trước khi thử lại.'}`,
+        `[CONCURRENT SESSION] ${err?.message || 'This account is currently signed in on another web browser. Please log out there or wait 90 seconds before retrying.'}`
       )
     } else {
-      errorMessage.value =
-        err?.message ||
-        localeStore.t(
-          'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.',
-          'Login failed. Please check your credentials.'
-        )
+      errorMessage.value = getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.',
+        'Login failed. Please check your credentials.'
+      )
     }
   } finally {
     isLoading.value = false

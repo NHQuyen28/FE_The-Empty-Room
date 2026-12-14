@@ -15,6 +15,8 @@ export interface StoreItem {
   imageUrl?: string
   imageUrls?: string[]
   status?: 'active' | 'hidden'
+  sortOrder?: number
+  version?: number
   salesCount?: number
   revenue?: number
   createdAt?: string
@@ -48,6 +50,7 @@ export interface CheckoutPayload {
   rawDescription?: string
   imagePlaceholderText?: string
   imageUrl?: string
+  version?: number | null
   updatedAt?: string | null
 }
 
@@ -55,6 +58,7 @@ export type PaymentStatus = 'pending' | 'success' | 'failed' | 'cancel'
 
 export interface VerifySkinForCheckoutRequest {
   expectedPrice?: number
+  expectedVersion?: number | null
   expectedUpdatedAt?: string | null
 }
 
@@ -66,7 +70,14 @@ export interface VerifySkinForCheckoutResponse {
 export interface CreatePayOSLinkRequest {
   itemKey: string
   amount: number
+  expectedVersion?: number | null
   expectedUpdatedAt?: string | null
+}
+
+export interface PendingPaymentConflictData {
+  orderCode: number
+  checkoutUrl: string
+  expiryTime?: string | null
 }
 
 export interface PayOSCreateLinkResponse {
@@ -111,3 +122,8 @@ export interface PaymentResponse {
 }
 
 export type PaymentOrderResponse = PaymentResponse
+
+export interface ActivePendingPaymentsResponse {
+  serverTime?: string
+  items: PaymentOrderResponse[]
+}

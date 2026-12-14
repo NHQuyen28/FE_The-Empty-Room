@@ -8,6 +8,7 @@ import type { AdminOrder, AdminUser, BanActionPayload, UserEditPayload } from '.
 import { adminService } from '../../services/adminService'
 import { isLocalhost } from '../../utils/env'
 import { normalizePaymentStatus } from '../../utils/paymentStatus'
+import { getApiErrorMessage } from '../../utils/apiErrors'
 import { sampleAdminUsers, sampleAdminOrders } from '../../data/samples'
 import { useLocaleStore } from '../../stores/locale'
 
@@ -29,6 +30,8 @@ const userId = computed(() => String(route.params.id || ''))
 // Chế độ View / Edit (Mặc định là FALSE - Pure View Mode)
 const isEditing = ref(false)
 const isBanModalOpen = ref(false)
+const isSavingProfile = ref(false)
+const isBanSubmitting = ref(false)
 
 // Tìm và tải người dùng phản ứng theo route params
 const user = ref<AdminUser | null>(null)
@@ -133,7 +136,8 @@ const showToast = (text: string, type: 'success' | 'error' = 'success') => {
 
 // Xử lý lưu thông tin cập nhật (Gọi API BE)
 const handleSave = async (payload: UserEditPayload) => {
-  if (!user.value) return
+  if (!user.value || isSavingProfile.value) return
+  isSavingProfile.value = true
 
   try {
     const res = await adminService.updateUser(user.value.id, {
@@ -165,19 +169,23 @@ const handleSave = async (payload: UserEditPayload) => {
   } catch (err: any) {
     console.error('Lỗi khi cập nhật người dùng qua API:', err)
     showToast(
-      err?.message ||
-        localeStore.t(
-          'Không thể lưu thay đổi hồ sơ người dùng. Vui lòng thử lại.',
-          'Failed to save user profile changes. Please try again.'
-        ),
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể lưu thay đổi hồ sơ người dùng. Vui lòng thử lại.',
+        'Failed to save user profile changes. Please try again.'
+      ),
       'error'
     )
+  } finally {
+    isSavingProfile.value = false
   }
 }
 
 // Xử lý Khóa tài khoản từ Modal (Gọi API BE)
 const handleBan = async (payload: BanActionPayload) => {
-  if (!user.value) return
+  if (!user.value || isBanSubmitting.value) return
+  isBanSubmitting.value = true
 
   try {
     const res = await adminService.banUser(user.value.id, {
@@ -212,19 +220,23 @@ const handleBan = async (payload: BanActionPayload) => {
   } catch (err: any) {
     console.error('Lỗi khi khóa tài khoản qua API:', err)
     showToast(
-      err?.message ||
-        localeStore.t(
-          'Không thể khóa tài khoản. Vui lòng thử lại.',
-          'Failed to ban account. Please try again.'
-        ),
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể khóa tài khoản. Vui lòng thử lại.',
+        'Failed to ban account. Please try again.'
+      ),
       'error'
     )
+  } finally {
+    isBanSubmitting.value = false
   }
 }
 
 // Xử lý Mở khóa tài khoản từ Modal (Gọi API BE)
 const handleUnban = async (_id: string) => {
-  if (!user.value) return
+  if (!user.value || isBanSubmitting.value) return
+  isBanSubmitting.value = true
 
   try {
     const res = await adminService.unbanUser(user.value.id)
@@ -248,13 +260,16 @@ const handleUnban = async (_id: string) => {
   } catch (err: any) {
     console.error('Lỗi khi mở khóa tài khoản qua API:', err)
     showToast(
-      err?.message ||
-        localeStore.t(
-          'Không thể mở khóa tài khoản. Vui lòng thử lại.',
-          'Failed to unban account. Please try again.'
-        ),
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể mở khóa tài khoản. Vui lòng thử lại.',
+        'Failed to unban account. Please try again.'
+      ),
       'error'
     )
+  } finally {
+    isBanSubmitting.value = false
   }
 }
 </script>
@@ -273,7 +288,7 @@ const handleUnban = async (_id: string) => {
       <div
         v-if="toastMessage"
         :class="[
-          'fixed bottom-6 right-6 z-50 p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
+          'fixed bottom-6 right-6 z-[80] p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
           toastMessage.type === 'success'
             ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
             : 'bg-red-950 border-red-500 text-red-200'
@@ -334,6 +349,7 @@ const handleUnban = async (_id: string) => {
       <AdminUserProfileCard
         :user="user"
         :is-editing="isEditing"
+        :is-saving="isSavingProfile"
         @toggle-edit="toggleEdit"
         @open-ban-modal="isBanModalOpen = true"
         @update:is-editing="isEditing = $event"
@@ -363,7 +379,8 @@ const handleUnban = async (_id: string) => {
       <AdminUserBanModal
         :is-open="isBanModalOpen"
         :user="user"
-        @close="isBanModalOpen = false"
+        :is-loading="isBanSubmitting"
+        @close="!isBanSubmitting && (isBanModalOpen = false)"
         @confirm-ban="handleBan"
         @confirm-unban="handleUnban"
       />

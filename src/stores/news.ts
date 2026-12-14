@@ -30,11 +30,11 @@ export const useNewsStore = defineStore('news', () => {
     currentPost.value = null
   }
 
-  const fetchNews = async (category?: string, page: number = 1, limit: number = 20) => {
+  const fetchNews = async (category?: string) => {
     isLoading.value = true
     error.value = null
     try {
-      const res = await newsService.getNews(category, page, limit)
+      const res = await newsService.getNews(category)
       const data = (res.data || []).filter(p => p.status?.toLowerCase() !== 'draft')
       posts.value = data.length === 0 && isLocalhost() ? getLocalNewsFallback(category) : data
       return posts.value

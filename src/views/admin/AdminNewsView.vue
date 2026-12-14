@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Newspaper,
@@ -16,34 +16,102 @@ import AdminNewsTable from '../../components/admin/AdminNewsTable.vue'
 import AdminConfirmModal from '../../components/admin/AdminConfirmModal.vue'
 import { adminService } from '../../services/adminService'
 import { isLocalhost } from '../../utils/env'
+import { getApiErrorMessage } from '../../utils/apiErrors'
 import { sampleAdminNews } from '../../data/samples'
 import { useLocaleStore } from '../../stores/locale'
 
 const router = useRouter()
 const localeStore = useLocaleStore()
 
-// Dữ liệu phản ứng danh sách bài viết từ Backend API
+// Dữ liệu phản ứng danh sách bài viết từ Backend API (phân trang chuẩn DB)
 const posts = ref<AdminNewsPost[]>([])
+const baselinePosts = ref<AdminNewsPost[]>([])
 const isLoading = ref(true)
+const selectedCategory = ref<'all' | 'patch' | 'devlog'>('all')
+const selectedStatus = ref<'all' | 'published' | 'draft'>('all')
+const searchQuery = ref('')
+const currentPage = ref(1)
+const itemsPerPage = 10
+const totalItems = ref(0)
+const totalPages = ref(1)
+
+const loadBaselineStats = async () => {
+  try {
+    const res = await adminService.getAdminNews({ page: 1, limit: 100 })
+    baselinePosts.value = res.data?.items || []
+  } catch {
+    // Giữ thống kê hiện tại nếu lỗi phụ
+  }
+}
 
 const loadNewsPosts = async () => {
   isLoading.value = true
   try {
-    const res = await adminService.getAdminNews()
-    posts.value = res.data || []
-    if (isLocalhost() && posts.value.length === 0) {
+    const res = await adminService.getAdminNews({
+      category: selectedCategory.value !== 'all' ? selectedCategory.value : undefined,
+      status: selectedStatus.value !== 'all' ? selectedStatus.value : undefined,
+      search: searchQuery.value.trim() || undefined,
+      page: currentPage.value,
+      limit: itemsPerPage
+    })
+    posts.value = res.data?.items || []
+    totalItems.value = res.data?.pagination?.totalCount ?? posts.value.length
+    totalPages.value = Math.max(1, res.data?.pagination?.totalPages ?? 1)
+
+    if (
+      isLocalhost() &&
+      posts.value.length === 0 &&
+      selectedCategory.value === 'all' &&
+      selectedStatus.value === 'all' &&
+      !searchQuery.value.trim()
+    ) {
       posts.value = [...sampleAdminNews]
+      baselinePosts.value = [...sampleAdminNews]
+      totalItems.value = posts.value.length
+      totalPages.value = 1
     }
   } catch (err) {
     console.error('Lỗi khi tải bài viết admin từ máy chủ:', err)
-    posts.value = isLocalhost() ? [...sampleAdminNews] : []
+    if (isLocalhost()) {
+      posts.value = [...sampleAdminNews]
+      totalItems.value = posts.value.length
+      totalPages.value = 1
+    } else {
+      posts.value = []
+      totalItems.value = 0
+      totalPages.value = 1
+      showToast(
+        getApiErrorMessage(err, localeStore.locale, 'Không thể tải danh sách bản tin.', 'Failed to load news posts.'),
+        'error'
+      )
+    }
   } finally {
     isLoading.value = false
   }
 }
 
-onMounted(() => {
+let searchDebounce: ReturnType<typeof setTimeout> | null = null
+watch(searchQuery, () => {
+  if (searchDebounce) clearTimeout(searchDebounce)
+  searchDebounce = setTimeout(() => {
+    currentPage.value = 1
+    loadNewsPosts()
+  }, 350)
+})
+
+watch([selectedCategory, selectedStatus], () => {
+  currentPage.value = 1
   loadNewsPosts()
+})
+
+const handlePageChange = (page: number) => {
+  currentPage.value = page
+  loadNewsPosts()
+}
+
+onMounted(async () => {
+  await loadBaselineStats()
+  await loadNewsPosts()
 })
 
 // Toast thông báo Admin
@@ -58,33 +126,56 @@ const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success')
   }, 4000)
 }
 
-// Thống kê động thời gian thực
+// Thống kê động thời gian thực (giữ tổng ổn định ngay cả khi lọc bảng)
 const stats = computed<NewsStatsSummary>(() => {
+  const source = baselinePosts.value.length > 0 ? baselinePosts.value : posts.value
   return {
-    totalPosts: posts.value.length,
-    publishedCount: posts.value.filter(p => p.status === 'published' || p.status === 'pinned').length,
-    draftCount: posts.value.filter(p => p.status === 'draft').length,
-    pinnedCount: posts.value.filter(p => p.pinned || p.status === 'pinned').length,
-    totalViews: posts.value.reduce((sum, p) => sum + p.viewsCount, 0)
+    totalPosts: Math.max(source.length, totalItems.value),
+    publishedCount: source.filter(p => p.status === 'published').length,
+    draftCount: source.filter(p => p.status === 'draft').length,
+    pinnedCount: source.filter(p => !!p.pinned).length,
+    totalViews: source.reduce((sum, p) => sum + (p.viewsCount || 0), 0)
   }
 })
 
+const categoryCounts = computed(() => {
+  const source = baselinePosts.value.length > 0 ? baselinePosts.value : posts.value
+  return {
+    all: source.length,
+    patch: source.filter(p => p.category === 'patch').length,
+    devlog: source.filter(p => p.category === 'devlog').length
+  }
+})
+
+const pinningPostIds = ref<Set<string>>(new Set())
+
 const handleTogglePin = async (postId: string) => {
+  if (pinningPostIds.value.has(postId)) return
   const post = posts.value.find(p => p.id === postId)
-  if (post) {
-    post.pinned = !post.pinned
-    try {
-      await adminService.pinNews(postId, post.pinned)
-    } catch (err) {
-      console.error('Lỗi khi ghim bài viết qua API:', err)
-    }
-    if (post.pinned) {
-      post.status = 'pinned'
-      showToast(`Đã ghim bài viết "${post.title}" lên đầu trang chủ!`, 'info')
-    } else {
-      post.status = 'published'
-      showToast(`Đã bỏ ghim bài viết "${post.title}".`, 'info')
-    }
+  if (!post) return
+
+  pinningPostIds.value.add(postId)
+  const prevPinned = !!post.pinned
+  const nextPinned = !prevPinned
+  post.pinned = nextPinned
+  try {
+    await adminService.pinNews(postId, nextPinned)
+    showToast(
+      nextPinned
+        ? localeStore.t(`Đã ghim bài viết "${post.title}" lên đầu trang chủ!`, `Pinned post "${post.title}" to top!`)
+        : localeStore.t(`Đã bỏ ghim bài viết "${post.title}".`, `Unpinned post "${post.title}".`),
+      'info'
+    )
+    void loadBaselineStats()
+  } catch (err) {
+    post.pinned = prevPinned
+    console.error('Lỗi khi ghim bài viết qua API:', err)
+    showToast(
+      getApiErrorMessage(err, localeStore.locale, 'Không thể cập nhật trạng thái ghim bài viết.', 'Failed to update pin status.'),
+      'error'
+    )
+  } finally {
+    pinningPostIds.value.delete(postId)
   }
 }
 
@@ -92,7 +183,7 @@ const postPendingEditDraft = ref<AdminNewsPost | null>(null)
 const isMovingToDraftForEdit = ref(false)
 
 const handleEditPost = (post: AdminNewsPost) => {
-  if (post.status === 'published' || post.status === 'pinned') {
+  if (post.status === 'published') {
     postPendingEditDraft.value = post
     return
   }
@@ -114,7 +205,12 @@ const confirmEditPublishedPost = async () => {
   } catch (err) {
     console.error('Lỗi khi chuyển bài viết về bản nháp để chỉnh sửa:', err)
     showToast(
-      localeStore.t('Không thể chuyển bài viết về bản nháp. Vui lòng thử lại.', 'Failed to move post to draft. Please try again.'),
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể chuyển bài viết về bản nháp. Vui lòng thử lại.',
+        'Failed to move post to draft. Please try again.'
+      ),
       'error'
     )
   } finally {
@@ -137,27 +233,36 @@ const confirmToggleStatus = async () => {
   if (!post || isTogglingStatus.value) return
 
   isTogglingStatus.value = true
-  const nextStatus = (post.status === 'published' || post.status === 'pinned') ? 'draft' : 'published'
-  if (nextStatus === 'draft') {
-    post.status = 'draft'
-    post.pinned = false
-    showToast(
-      localeStore.t(`Đã chuyển bài viết "${post.title}" về dạng bản nháp.`, `Moved post "${post.title}" to draft.`),
-      'info'
-    )
-  } else {
-    post.status = 'published'
-    showToast(
-      localeStore.t(`Đã xuất bản bài viết "${post.title}" trực tuyến.`, `Published post "${post.title}" online.`),
-      'success'
-    )
-  }
+  const nextStatus: 'draft' | 'published' = post.status === 'published' ? 'draft' : 'published'
   try {
     await adminService.updateNewsStatus(post.id, nextStatus)
+    post.status = nextStatus
+    if (nextStatus === 'draft') {
+      post.pinned = false
+      showToast(
+        localeStore.t(`Đã chuyển bài viết "${post.title}" về dạng bản nháp.`, `Moved post "${post.title}" to draft.`),
+        'info'
+      )
+    } else {
+      showToast(
+        localeStore.t(`Đã xuất bản bài viết "${post.title}" trực tuyến.`, `Published post "${post.title}" online.`),
+        'success'
+      )
+    }
+    postPendingToggleStatus.value = null
+    await Promise.all([loadBaselineStats(), loadNewsPosts()])
   } catch (err) {
     console.error('Lỗi khi đổi trạng thái bài viết qua API:', err)
+    showToast(
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể đổi trạng thái bài viết. Vui lòng thử lại.',
+        'Failed to update post status. Please try again.'
+      ),
+      'error'
+    )
   } finally {
-    postPendingToggleStatus.value = null
     isTogglingStatus.value = false
   }
 }
@@ -179,15 +284,24 @@ const confirmDeletePost = async () => {
   isDeletingPost.value = true
   try {
     await adminService.deleteNews(post.id)
-  } catch (err) {
-    console.error('Lỗi khi xóa bài viết qua API:', err)
-  } finally {
-    posts.value = posts.value.filter(p => p.id !== post.id)
     showToast(
       localeStore.t(`Đã xóa bài viết "${post.title}".`, `Deleted post "${post.title}".`),
-      'error'
+      'info'
     )
     postPendingDelete.value = null
+    await Promise.all([loadBaselineStats(), loadNewsPosts()])
+  } catch (err) {
+    console.error('Lỗi khi xóa bài viết qua API:', err)
+    showToast(
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể xóa bài viết. Vui lòng thử lại.',
+        'Failed to delete post. Please try again.'
+      ),
+      'error'
+    )
+  } finally {
     isDeletingPost.value = false
   }
 }
@@ -207,14 +321,14 @@ const confirmDeletePost = async () => {
       <div
         v-if="toastMessage"
         :class="[
-          'fixed bottom-6 right-6 z-50 p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
+          'fixed bottom-6 right-6 z-[80] p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
           toastMessage.type === 'success' ? 'bg-emerald-950 border-emerald-500 text-emerald-200' :
           toastMessage.type === 'error' ? 'bg-red-950 border-red-500 text-red-200' :
           'bg-sky-950 border-sky-500 text-sky-200'
         ]"
       >
         <CheckCircle v-if="toastMessage.type === 'success'" class="w-5 h-5 text-emerald-400 shrink-0" />
-        <AlertCircle v-else class="w-5 h-5 text-sky-400 shrink-0" />
+        <AlertCircle v-else class="w-5 h-5 shrink-0" :class="toastMessage.type === 'error' ? 'text-red-400' : 'text-sky-400'" />
         <span>{{ toastMessage.text }}</span>
       </div>
     </transition>
@@ -235,6 +349,15 @@ const confirmDeletePost = async () => {
       <AdminNewsTable
         :posts="posts"
         :is-loading="isLoading"
+        :server-pagination="true"
+        :current-page="currentPage"
+        :total-pages="totalPages"
+        :total-items="totalItems"
+        :category-counts="categoryCounts"
+        v-model:selected-category="selectedCategory"
+        v-model:selected-status="selectedStatus"
+        v-model:search-query="searchQuery"
+        @update:current-page="handlePageChange"
         @editPost="handleEditPost"
         @togglePin="handleTogglePin"
         @toggleStatus="handleToggleStatus"

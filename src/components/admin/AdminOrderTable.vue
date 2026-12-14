@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
   Search,
   Eye,
@@ -11,28 +11,30 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  ExternalLink
+  ExternalLink,
+  Copy,
+  Check
 } from 'lucide-vue-next'
 import type { AdminOrder, PaymentStatus } from '../../types/admin'
 import { formatVND, formatDate } from '../../utils/formatters'
 import {
   getAdminOrderStatus,
+  getAdminOrderStatusMeta,
   canAdminCancelOrder,
-  getRemainingMs,
-  isOrderExpired,
-  formatCountdownMMSS
+  isOrderExpired
 } from '../../utils/paymentStatus'
 import DataLoading from '../common/DataLoading.vue'
 import { useLocaleStore } from '../../stores/locale'
 
 const localeStore = useLocaleStore()
 
-export type AdminOrderStatusFilter = 'all' | 'success' | 'pending' | 'failed'
+export type AdminOrderStatusFilter = 'all' | 'success' | 'pending' | 'cancel' | 'failed'
 
 export interface OrderStatusCounts {
   all: number
   success: number
   pending: number
+  cancel: number
   failed: number
 }
 
@@ -42,11 +44,21 @@ const props = withDefaults(
     isLoading?: boolean
     selectedStatus?: AdminOrderStatusFilter
     statusCounts?: OrderStatusCounts | null
+    serverPagination?: boolean
+    currentPage?: number
+    totalPages?: number
+    totalItems?: number
+    searchQuery?: string
   }>(),
   {
     isLoading: false,
     selectedStatus: 'all',
-    statusCounts: null
+    statusCounts: null,
+    serverPagination: false,
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    searchQuery: ''
   }
 )
 
@@ -54,13 +66,41 @@ const emit = defineEmits<{
   (e: 'viewDetail', order: AdminOrder): void
   (e: 'cancelOrder', orderId: string): void
   (e: 'statusChange', status: AdminOrderStatusFilter): void
+  (e: 'update:searchQuery', val: string): void
+  (e: 'update:currentPage', val: number): void
 }>()
 
 // Bộ lọc & Tìm kiếm
-const searchQuery = ref('')
+const localSearchQuery = ref(props.searchQuery)
 const localSelectedStatus = ref<AdminOrderStatusFilter>(props.selectedStatus)
-const currentPage = ref(1)
-const itemsPerPage = 8
+const localPage = ref(1)
+const itemsPerPage = 10
+
+watch(() => props.searchQuery, (val) => {
+  localSearchQuery.value = val
+})
+
+const handleSearchInput = (val: string) => {
+  localSearchQuery.value = val
+  localPage.value = 1
+  emit('update:searchQuery', val)
+}
+
+watch(localSearchQuery, () => {
+  localPage.value = 1
+})
+
+// Copy orderCode tiện đối soát
+const copiedOrderId = ref<string | null>(null)
+const copyOrderCode = async (order: AdminOrder) => {
+  try {
+    await navigator.clipboard.writeText(String(order.orderCode))
+    copiedOrderId.value = order.id
+    setTimeout(() => {
+      if (copiedOrderId.value === order.id) copiedOrderId.value = null
+    }, 1800)
+  } catch {}
+}
 
 // Đồng hồ tick mỗi giây để đếm ngược expiryTime và tự ẩn nút Hủy khi quá 5 phút
 const nowTick = ref(Date.now())
@@ -83,41 +123,31 @@ const activeStatus = computed<AdminOrderStatusFilter>(() => props.selectedStatus
 
 const getOrderStatus = (order: AdminOrder): PaymentStatus => getAdminOrderStatus(order)
 
-const canCancel = (order: AdminOrder): boolean => canAdminCancelOrder(order, nowTick.value)
+const getOrderStatusMeta = (order: AdminOrder) =>
+  getAdminOrderStatusMeta(order, localeStore.locale, nowTick.value)
 
-const getPendingExpiryLabel = (order: AdminOrder): string | null => {
-  if (getOrderStatus(order) !== 'pending' || !order.expiryTime) return null
-  if (isOrderExpired(order.expiryTime, nowTick.value)) {
-    return localeStore.t('Đã quá hạn 5p', 'Expired (5m)')
-  }
-  const rem = getRemainingMs(order.expiryTime, nowTick.value)
-  if (rem === null) return null
-  return `${localeStore.t('Còn', 'Left')} ${formatCountdownMMSS(rem)}`
-}
+const canCancel = (order: AdminOrder): boolean => canAdminCancelOrder(order, nowTick.value)
 
 // Lọc danh sách
 const filteredOrders = computed(() => {
+  if (props.serverPagination) return props.orders
   return props.orders.filter(order => {
-    // Lọc theo trạng thái (tab 'failed' gom cả 'failed' và 'cancel')
+    // Lọc tách bạch từng trạng thái (success, pending, cancel, failed)
     if (activeStatus.value !== 'all') {
       const st = getOrderStatus(order)
-      if (activeStatus.value === 'failed') {
-        if (st !== 'failed' && st !== 'cancel') return false
-      } else if (st !== activeStatus.value) {
-        return false
-      }
+      if (st !== activeStatus.value) return false
     }
 
     // Lọc theo từ khóa tìm kiếm
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.toLowerCase().trim()
-      const matchOrderCode = order.orderCode.toString().includes(q)
-      const matchId = order.id.toLowerCase().includes(q)
-      const matchUsername = order.username.toLowerCase().includes(q)
-      const matchEmail = order.userEmail.toLowerCase().includes(q)
-      const matchItemName = order.itemName.toLowerCase().includes(q)
-      const matchRef = order.transactionRef?.toLowerCase().includes(q) || false
-      const matchNote = order.note?.toLowerCase().includes(q) || false
+    if (localSearchQuery.value.trim()) {
+      const q = localSearchQuery.value.toLowerCase().trim()
+      const matchOrderCode = String(order.orderCode ?? '').includes(q)
+      const matchId = (order.id || '').toLowerCase().includes(q)
+      const matchUsername = (order.username || '').toLowerCase().includes(q)
+      const matchEmail = (order.userEmail || '').toLowerCase().includes(q)
+      const matchItemName = (order.itemName || '').toLowerCase().includes(q)
+      const matchRef = (order.transactionRef || '').toLowerCase().includes(q)
+      const matchNote = (order.note || '').toLowerCase().includes(q)
 
       return matchOrderCode || matchId || matchUsername || matchEmail || matchItemName || matchRef || matchNote
     }
@@ -126,10 +156,18 @@ const filteredOrders = computed(() => {
   })
 })
 
-// Phân trang
-const totalPages = computed(() => Math.ceil(filteredOrders.value.length / itemsPerPage) || 1)
+// Phân trang (hỗ trợ cả server-side DB pagination lẫn client-side fallback)
+const activePage = computed(() => (props.serverPagination ? props.currentPage : localPage.value))
+const activeTotalPages = computed(() =>
+  props.serverPagination ? Math.max(1, props.totalPages) : (Math.ceil(filteredOrders.value.length / itemsPerPage) || 1)
+)
+const activeTotalItems = computed(() =>
+  props.serverPagination ? props.totalItems : filteredOrders.value.length
+)
+
 const paginatedOrders = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
+  if (props.serverPagination) return filteredOrders.value
+  const start = (localPage.value - 1) * itemsPerPage
   return filteredOrders.value.slice(start, start + itemsPerPage)
 })
 
@@ -141,24 +179,26 @@ const counts = computed<OrderStatusCounts>(() => {
     all: props.orders.length,
     success: props.orders.filter(o => getOrderStatus(o) === 'success').length,
     pending: props.orders.filter(o => getOrderStatus(o) === 'pending').length,
-    failed: props.orders.filter(o => {
-      const st = getOrderStatus(o)
-      return st === 'failed' || st === 'cancel'
-    }).length
+    cancel: props.orders.filter(o => getOrderStatus(o) === 'cancel').length,
+    failed: props.orders.filter(o => getOrderStatus(o) === 'failed').length
   }
 })
 
 // Chuyển trang an toàn
 const goToPage = (page: number) => {
-  if (page >= 1 && page <= totalPages.value) {
-    currentPage.value = page
+  if (page >= 1 && page <= activeTotalPages.value) {
+    if (props.serverPagination) {
+      emit('update:currentPage', page)
+    } else {
+      localPage.value = page
+    }
   }
 }
 
 // Reset về trang 1 khi đổi bộ lọc
 const handleStatusChange = (status: AdminOrderStatusFilter) => {
   localSelectedStatus.value = status
-  currentPage.value = 1
+  localPage.value = 1
   emit('statusChange', status)
 }
 </script>
@@ -217,6 +257,22 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
         </button>
 
         <button
+          @click="handleStatusChange('cancel')"
+          :class="[
+            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5 cursor-pointer',
+            activeStatus === 'cancel'
+              ? 'bg-amber-500 text-black font-bold shadow-md shadow-amber-500/20'
+              : 'bg-[#181d28] text-zinc-400 hover:text-white hover:bg-[#202736] border border-[#262c3b]'
+          ]"
+        >
+          <Ban class="w-3.5 h-3.5" />
+          <span>{{ localeStore.t('ĐÃ HỦY', 'CANCELLED') }}</span>
+          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', activeStatus === 'cancel' ? 'bg-black/30 text-black' : 'bg-amber-950 text-amber-300']">
+            {{ counts.cancel }}
+          </span>
+        </button>
+
+        <button
           @click="handleStatusChange('failed')"
           :class="[
             'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5 cursor-pointer',
@@ -226,7 +282,7 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
           ]"
         >
           <XCircle class="w-3.5 h-3.5" />
-          <span>{{ localeStore.t('THẤT BẠI', 'FAILED') }}</span>
+          <span>{{ localeStore.t('THẤT BẠI / HẾT HẠN', 'FAILED / EXPIRED') }}</span>
           <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', activeStatus === 'failed' ? 'bg-black/30 text-white' : 'bg-red-950 text-red-300']">
             {{ counts.failed }}
           </span>
@@ -237,15 +293,17 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
       <div class="relative w-full lg:w-80">
         <Search class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
-          v-model="searchQuery"
+          :value="localSearchQuery"
+          @input="handleSearchInput(($event.target as HTMLInputElement).value)"
           type="text"
           :placeholder="localeStore.t('Tìm mã đơn, tên, item, PayOS...', 'Search order code, username, item, PayOS...')"
-          class="w-full bg-[#181d28] border border-[#262c3b] rounded text-sm text-zinc-200 pl-9 pr-3.5 py-1.5 focus:border-amber-400 focus:outline-none placeholder-zinc-500 font-sans"
+          class="w-full bg-[#181d28] border border-[#262c3b] rounded text-sm text-zinc-200 pl-9 pr-8 py-1.5 focus:border-amber-400 focus:outline-none placeholder-zinc-500 font-sans"
         />
         <button
-          v-if="searchQuery"
-          @click="searchQuery = ''"
-          class="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 text-xs px-1"
+          v-if="localSearchQuery"
+          type="button"
+          @click="handleSearchInput('')"
+          class="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 text-xs px-1 cursor-pointer"
         >
           ✕
         </button>
@@ -288,9 +346,20 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
               :key="order.id"
               class="hover:bg-[#151922] transition-colors group"
             >
-            <!-- Mã đơn PayOS -->
-            <td class="py-3.5 px-4">
-              <span class="font-mono font-bold text-amber-400">#{{ order.orderCode }}</span>
+            <!-- Mã đơn PayOS + Copy -->
+            <td class="py-3.5 px-4 whitespace-nowrap">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono font-bold text-amber-400">#{{ order.orderCode }}</span>
+                <button
+                  type="button"
+                  @click="copyOrderCode(order)"
+                  class="p-1 rounded bg-[#181d28] hover:bg-[#262c3b] text-zinc-500 hover:text-white transition cursor-pointer"
+                  :title="localeStore.t('Sao chép mã đơn', 'Copy order code')"
+                >
+                  <Check v-if="copiedOrderId === order.id" class="w-3 h-3 text-emerald-400" />
+                  <Copy v-else class="w-3 h-3" />
+                </button>
+              </div>
             </td>
 
             <!-- Khách hàng -->
@@ -335,54 +404,32 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
               </span>
             </td>
 
-            <!-- Trạng thái -->
+            <!-- Trạng thái chi tiết (Badge rõ loại + dòng lý do cụ thể ngay bên dưới) -->
             <td class="py-3.5 px-4 text-center">
-              <div class="flex flex-col items-center gap-1">
-                <!-- Success -->
+              <div class="flex flex-col items-center gap-1 max-w-[180px] mx-auto">
                 <span
-                  v-if="getOrderStatus(order) === 'success'"
-                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-emerald-950/80 text-emerald-300 border border-emerald-600/50"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap"
+                  :class="[
+                    getOrderStatusMeta(order).badgeClass,
+                    getOrderStatus(order) === 'pending' && !isOrderExpired(order.expiryTime, nowTick) ? 'animate-pulse' : ''
+                  ]"
+                  :title="getOrderStatusMeta(order).subLabel"
                 >
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  <span>{{ localeStore.t('Thành Công', 'Success') }}</span>
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="getOrderStatusMeta(order).dotClass"></span>
+                  <span>{{ getOrderStatusMeta(order).label }}</span>
                 </span>
-
-                <!-- Pending -->
-                <template v-else-if="getOrderStatus(order) === 'pending'">
-                  <span
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-sky-950/80 text-sky-300 border border-sky-500/50"
-                    :class="{ 'animate-pulse': !isOrderExpired(order.expiryTime, nowTick) }"
-                  >
-                    <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
-                    <span>{{ localeStore.t('Đang Chờ', 'Pending') }}</span>
-                  </span>
-                  <span
-                    v-if="getPendingExpiryLabel(order)"
-                    class="text-[10px] font-mono"
-                    :class="isOrderExpired(order.expiryTime, nowTick) ? 'text-red-400' : 'text-amber-300/90'"
-                  >
-                    {{ getPendingExpiryLabel(order) }}
-                  </span>
-                </template>
-
-                <!-- Failed (Hết hạn 5 phút / PayOS lỗi / Người chơi hủy trên PayOS) -->
                 <span
-                  v-else-if="getOrderStatus(order) === 'failed'"
-                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-red-950/75 text-red-300 border border-red-600/60"
-                  :title="order.note || localeStore.t('Giao dịch thất bại hoặc quá hạn 5 phút', 'Transaction failed or expired after 5 minutes')"
+                  class="text-[10px] font-mono leading-tight line-clamp-1 max-w-full"
+                  :class="
+                    getOrderStatus(order) === 'pending'
+                      ? (isOrderExpired(order.expiryTime, nowTick) ? 'text-red-400' : 'text-amber-300/90')
+                      : getOrderStatus(order) === 'success'
+                        ? 'text-emerald-400/75'
+                        : 'text-zinc-400'
+                  "
+                  :title="getOrderStatusMeta(order).subLabel"
                 >
-                  <span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>
-                  <span>{{ localeStore.t('Thất Bại', 'Failed') }}</span>
-                </span>
-
-                <!-- Cancel (Admin hủy thủ công - màu đỏ, gom cùng nhóm thất bại) -->
-                <span
-                  v-else
-                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-red-950/75 text-red-300 border border-red-600/60"
-                  :title="order.note || localeStore.t('Đơn hàng bị quản trị viên hủy thủ công', 'Order manually cancelled by admin')"
-                >
-                  <span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>
-                  <span>{{ localeStore.t('Admin Hủy', 'Admin Cancelled') }}</span>
+                  {{ getOrderStatusMeta(order).subLabel }}
                 </span>
               </div>
             </td>
@@ -438,25 +485,24 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
     <!-- Pagination Footer -->
     <div class="p-4 border-t border-[#222732] flex items-center justify-between text-xs text-zinc-400 font-mono bg-[#141822]">
       <div>
-        {{ localeStore.t('Hiển thị', 'Showing') }} {{ paginatedOrders.length }} / {{ filteredOrders.length }} {{ localeStore.t('giao dịch', 'orders') }}
-        <span v-if="filteredOrders.length !== orders.length">({{ localeStore.t('lọc từ', 'filtered from') }} {{ orders.length }} {{ localeStore.t('tổng đơn', 'total') }})</span>
+        {{ localeStore.t('Hiển thị', 'Showing') }} {{ paginatedOrders.length }} / {{ activeTotalItems }} {{ localeStore.t('giao dịch', 'orders') }}
       </div>
 
       <div class="flex items-center gap-2">
         <button
-          @click="goToPage(currentPage - 1)"
-          :disabled="currentPage === 1"
-          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300"
+          @click="goToPage(activePage - 1)"
+          :disabled="activePage === 1"
+          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300 cursor-pointer"
         >
           <ChevronLeft class="w-4 h-4" />
         </button>
 
-        <span class="px-2">{{ localeStore.t('Trang', 'Page') }} {{ currentPage }} / {{ totalPages }}</span>
+        <span class="px-2">{{ localeStore.t('Trang', 'Page') }} {{ activePage }} / {{ activeTotalPages }}</span>
 
         <button
-          @click="goToPage(currentPage + 1)"
-          :disabled="currentPage === totalPages"
-          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300"
+          @click="goToPage(activePage + 1)"
+          :disabled="activePage === activeTotalPages"
+          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300 cursor-pointer"
         >
           <ChevronRight class="w-4 h-4" />
         </button>

@@ -167,14 +167,14 @@ const getActorIconBoxClass = (act: RecentActivity) => {
         :key="act.id"
         @click="handleActivityClick(act)"
         class="p-3.5 bg-[#0e1118] border border-[#1f2533] hover:border-amber-400/50 hover:bg-[#131722] rounded-lg transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 group cursor-pointer"
-        :title="'Nhấn để xem: ' + (act.targetLabel || act.targetRoute || 'Nhật ký')"
+        :title="`${localeStore.t('Nhấn để xem:', 'Click to view:')} ${act.targetLabel || act.targetRoute || localeStore.t('Nhật ký', 'Logs')}`"
       >
         <!-- Cột Trái: Icon + Thông tin Tác nhân & Chi tiết hoạt động -->
         <div class="flex items-start sm:items-center gap-3 min-w-0 flex-1">
           <div
             class="w-9 h-9 rounded-md flex items-center justify-center shrink-0 mt-0.5 sm:mt-0"
             :class="getActorIconBoxClass(act)"
-            :title="act.type === 'order' ? 'Đơn hàng' : act.type === 'user' ? 'Người dùng' : 'Hệ thống'"
+            :title="act.type === 'order' ? localeStore.t('Đơn hàng', 'Order') : act.type === 'user' ? localeStore.t('Người dùng', 'User') : localeStore.t('Hệ thống', 'System')"
           >
             <CreditCard v-if="act.type === 'order' && act.paymentStatus === 'success'" class="w-4 h-4" />
             <ShoppingBag v-else-if="act.type === 'order'" class="w-4 h-4" />
@@ -186,7 +186,7 @@ const getActorIconBoxClass = (act: RecentActivity) => {
 
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="font-semibold text-white text-sm">{{ act.actor }}</span>
+              <span class="font-semibold text-white text-sm">{{ act.actor || localeStore.t('Hệ thống', 'System') }}</span>
               <span v-if="act.actorEmail" class="text-xs text-slate-500 hidden md:inline">({{ act.actorEmail }})</span>
               <span class="text-xs text-slate-400">• {{ act.action }}</span>
             </div>

@@ -27,11 +27,16 @@ const resolvedOrderStats = computed<OrderStatusCount>(() => {
   }
 })
 
+const safeConversionRate = computed(() => {
+  const n = Number(props.payingStats?.conversionRate ?? 0)
+  if (!Number.isFinite(n)) return 0
+  return Math.min(100, Math.max(0, Number(n.toFixed(1))))
+})
+
 const orderBreakdown = computed(() => {
   const s = resolvedOrderStats.value
   const denom = s.total > 0 ? s.total : 1
   const calcPct = (count: number) => (s.total > 0 ? Number(((count / denom) * 100).toFixed(1)) : 0)
-  const totalFailed = s.failed + s.cancel
 
   return [
     {
@@ -54,12 +59,21 @@ const orderBreakdown = computed(() => {
     },
     {
       key: 'failed',
-      label: localeStore.t('Thất bại / Đã hủy', 'Failed / Cancelled'),
-      count: totalFailed,
-      percent: calcPct(totalFailed),
+      label: localeStore.t('Thất bại / Hết hạn', 'Failed / Expired'),
+      count: s.failed,
+      percent: calcPct(s.failed),
       dotClass: 'bg-red-400',
       barClass: 'bg-red-500',
       textClass: 'text-red-300'
+    },
+    {
+      key: 'cancel',
+      label: localeStore.t('Admin đã hủy', 'Admin Cancelled'),
+      count: s.cancel,
+      percent: calcPct(s.cancel),
+      dotClass: 'bg-amber-400',
+      barClass: 'bg-amber-500',
+      textClass: 'text-amber-300'
     }
   ]
 })
@@ -98,13 +112,13 @@ const orderBreakdown = computed(() => {
                 stroke="#10b981"
                 stroke-width="12"
                 stroke-dasharray="238.76"
-                :stroke-dashoffset="238.76 * (1 - payingStats.conversionRate / 100)"
+                :stroke-dashoffset="238.76 * (1 - safeConversionRate / 100)"
                 stroke-linecap="round"
                 class="transition-all duration-1000"
               />
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span class="text-xl font-bold text-white">{{ payingStats.conversionRate }}%</span>
+              <span class="text-xl font-bold text-white">{{ safeConversionRate }}%</span>
               <span class="text-[10px] text-slate-400 uppercase">{{ localeStore.t('Đã nạp tiền', 'Paying') }}</span>
             </div>
           </div>

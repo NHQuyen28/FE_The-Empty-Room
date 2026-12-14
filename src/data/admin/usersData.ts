@@ -6,7 +6,7 @@ import type { AdminUser } from '../../types/admin'
 
 export const adminUsersList: AdminUser[] = [
   {
-    id: 'USR-8901',
+    id: '670000000000000000008901',
     username: 'Root_Administrator',
     displayName: 'Quản Trị Viên Hệ Thống',
     email: 'admin@theemptyroom.com',
@@ -20,7 +20,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 21:45'
   },
   {
-    id: 'USR-9402',
+    id: '670000000000000000009402',
     username: 'Survivor_Alex',
     displayName: 'Alex K. - Tiền Tuyến Level 0',
     email: 'alex.k@gmail.com',
@@ -34,7 +34,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 21:14'
   },
   {
-    id: 'USR-9401',
+    id: '670000000000000000009401',
     username: 'MinhTriet_TER',
     displayName: 'Minh Triết - Trinh Sát Ánh Sáng',
     email: 'triet.minh@outlook.com',
@@ -48,7 +48,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 20:30'
   },
   {
-    id: 'USR-9400',
+    id: '670000000000000000009400',
     username: 'SpeedRunner99',
     email: 'hacker.speed@tempmail.com',
     role: 'user',
@@ -67,7 +67,7 @@ export const adminUsersList: AdminUser[] = [
     }
   },
   {
-    id: 'USR-9399',
+    id: '670000000000000000009399',
     username: 'AnNguyen_92',
     email: 'an.nguyen@gmail.com',
     role: 'user',
@@ -79,7 +79,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 19:30'
   },
   {
-    id: 'USR-9398',
+    id: '670000000000000000009398',
     username: 'Shadow_Walker',
     email: 'shadow.ter@yahoo.com',
     role: 'user',
@@ -91,7 +91,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 17:50'
   },
   {
-    id: 'USR-9397',
+    id: '670000000000000000009397',
     username: 'FraudUser_X',
     email: 'scam.chargeback@fake.net',
     role: 'user',
@@ -110,7 +110,7 @@ export const adminUsersList: AdminUser[] = [
     }
   },
   {
-    id: 'USR-9396',
+    id: '670000000000000000009396',
     username: 'HoangLong_Gamer',
     email: 'long.hoang@gmail.com',
     role: 'user',
@@ -122,7 +122,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 16:20'
   },
   {
-    id: 'USR-9395',
+    id: '670000000000000000009395',
     username: 'ToxicPlayer_01',
     email: 'toxic.ter@gmail.com',
     role: 'user',
@@ -142,7 +142,7 @@ export const adminUsersList: AdminUser[] = [
     }
   },
   {
-    id: 'USR-9394',
+    id: '670000000000000000009394',
     username: 'Kaine_Follower',
     email: 'kaine.backrooms@gmail.com',
     role: 'user',
@@ -154,7 +154,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 15:40'
   },
   {
-    id: 'USR-9393',
+    id: '670000000000000000009393',
     username: 'NewComer_Vn',
     email: 'newbie.test@fpt.edu.vn',
     role: 'user',
@@ -166,7 +166,7 @@ export const adminUsersList: AdminUser[] = [
     lastLogin: '24/11/2026 10:15'
   },
   {
-    id: 'USR-9392',
+    id: '670000000000000000009392',
     username: 'ThanhBinh_FPS',
     email: 'binh.thanh99@gmail.com',
     role: 'user',

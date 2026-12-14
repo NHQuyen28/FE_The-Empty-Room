@@ -26,9 +26,21 @@ const props = withDefaults(
   defineProps<{
     items: AdminStoreItem[]
     isLoading?: boolean
+    serverPagination?: boolean
+    currentPage?: number
+    totalPages?: number
+    totalItems?: number
+    searchQuery?: string
+    statusFilter?: 'all' | 'active' | 'hidden'
   }>(),
   {
-    isLoading: false
+    isLoading: false,
+    serverPagination: false,
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    searchQuery: '',
+    statusFilter: 'all'
   }
 )
 
@@ -38,44 +50,82 @@ const emit = defineEmits<{
   (e: 'editItem', item: AdminStoreItem): void
   (e: 'toggleStatus', itemId: string): void
   (e: 'deleteItem', itemId: string): void
+  (e: 'update:searchQuery', val: string): void
+  (e: 'update:statusFilter', val: 'all' | 'active' | 'hidden'): void
+  (e: 'update:currentPage', val: number): void
 }>()
 
-const searchQuery = ref('')
+const localSearchQuery = ref(props.searchQuery)
+const localStatusFilter = ref<'all' | 'active' | 'hidden'>(props.statusFilter)
 const viewMode = ref<'table' | 'grid'>('table')
 
+watch(() => props.searchQuery, (val) => {
+  localSearchQuery.value = val
+})
+watch(() => props.statusFilter, (val) => {
+  localStatusFilter.value = val
+})
+
+const handleSearchInput = (val: string) => {
+  localSearchQuery.value = val
+  emit('update:searchQuery', val)
+}
+
+const handleStatusSelect = (val: 'all' | 'active' | 'hidden') => {
+  localStatusFilter.value = val
+  emit('update:statusFilter', val)
+}
+
 // Phân trang
-const currentPage = ref(1)
+const localPage = ref(1)
 const itemsPerPage = 8
 
-watch(searchQuery, () => {
-  currentPage.value = 1
+watch([localSearchQuery, localStatusFilter], () => {
+  localPage.value = 1
 })
+
+const isDefaultProtectedSkin = (item: AdminStoreItem) =>
+  (item.itemKey || '').toLowerCase() === 'kane'
 
 // Lọc danh sách
 const filteredItems = computed(() => {
+  if (props.serverPagination) return props.items
   return props.items.filter(item => {
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.toLowerCase().trim()
+    if (localStatusFilter.value !== 'all' && item.status !== localStatusFilter.value) {
+      return false
+    }
+    if (localSearchQuery.value.trim()) {
+      const q = localSearchQuery.value.toLowerCase().trim()
       const matchName = item.name.toLowerCase().includes(q)
       const matchKey = item.itemKey.toLowerCase().includes(q)
       const matchDesc = item.description.toLowerCase().includes(q)
       return matchName || matchKey || matchDesc
     }
-
     return true
   })
 })
 
-const totalPages = computed(() => Math.ceil(filteredItems.value.length / itemsPerPage) || 1)
+const activePage = computed(() => (props.serverPagination ? props.currentPage : localPage.value))
+const activeTotalPages = computed(() =>
+  props.serverPagination ? Math.max(1, props.totalPages) : (Math.ceil(filteredItems.value.length / itemsPerPage) || 1)
+)
+const activeTotalItems = computed(() =>
+  props.serverPagination ? props.totalItems : filteredItems.value.length
+)
 
 const paginatedItems = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
+  if (props.serverPagination) return filteredItems.value
+  const start = (localPage.value - 1) * itemsPerPage
   return filteredItems.value.slice(start, start + itemsPerPage)
 })
 
 const goToPage = (page: number) => {
-  if (page >= 1 && page <= totalPages.value) {
-    currentPage.value = page
+  if (page >= 1 && page <= activeTotalPages.value) {
+    if (props.serverPagination) {
+      emit('update:currentPage', page)
+    } else {
+      localPage.value = page
+    }
   }
 }
 </script>
@@ -84,15 +134,51 @@ const goToPage = (page: number) => {
   <div class="bg-[#11141c] border border-[#222732] rounded-lg shadow-lg shadow-black/40 overflow-hidden flex flex-col">
     <!-- Controls Header -->
     <div class="p-4 sm:p-5 border-b border-[#222732] flex flex-col sm:flex-row gap-4 items-stretch sm:items-center justify-between">
-      <!-- Search Box -->
-      <div class="relative flex-1 sm:max-w-xs">
-        <Search class="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          :placeholder="localeStore.t('Tìm tên, mã trang phục (VD: kane, soldier)...', 'Search name, skin key (e.g. kane, soldier)...')"
-          class="w-full bg-[#181d28] border border-[#262c3b] rounded text-sm text-zinc-200 pl-9 pr-3 py-1.5 focus:border-amber-400 focus:outline-none placeholder-zinc-500"
-        />
+      <!-- Search Box & Status Filter -->
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+        <div class="relative flex-1 sm:max-w-xs">
+          <Search class="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            :value="localSearchQuery"
+            @input="handleSearchInput(($event.target as HTMLInputElement).value)"
+            type="text"
+            :placeholder="localeStore.t('Tìm tên, mã trang phục (VD: kane, soldier)...', 'Search name, skin key (e.g. kane, soldier)...')"
+            class="w-full bg-[#181d28] border border-[#262c3b] rounded text-sm text-zinc-200 pl-9 pr-3 py-1.5 focus:border-amber-400 focus:outline-none placeholder-zinc-500"
+          />
+        </div>
+
+        <div class="flex items-center bg-[#181d28] border border-[#262c3b] rounded p-0.5 text-xs font-mono shrink-0">
+          <button
+            type="button"
+            @click="handleStatusSelect('all')"
+            :class="[
+              'px-2.5 py-1 rounded transition cursor-pointer',
+              localStatusFilter === 'all' ? 'bg-amber-400 text-black font-bold' : 'text-zinc-400 hover:text-white'
+            ]"
+          >
+            {{ localeStore.t('Tất cả', 'All') }}
+          </button>
+          <button
+            type="button"
+            @click="handleStatusSelect('active')"
+            :class="[
+              'px-2.5 py-1 rounded transition cursor-pointer',
+              localStatusFilter === 'active' ? 'bg-amber-400 text-black font-bold' : 'text-zinc-400 hover:text-white'
+            ]"
+          >
+            {{ localeStore.t('Đang bán', 'Active') }}
+          </button>
+          <button
+            type="button"
+            @click="handleStatusSelect('hidden')"
+            :class="[
+              'px-2.5 py-1 rounded transition cursor-pointer',
+              localStatusFilter === 'hidden' ? 'bg-amber-400 text-black font-bold' : 'text-zinc-400 hover:text-white'
+            ]"
+          >
+            {{ localeStore.t('Tạm ẩn', 'Hidden') }}
+          </button>
+        </div>
       </div>
 
       <!-- Actions -->
@@ -189,6 +275,8 @@ const goToPage = (page: number) => {
                   </div>
                   <div class="text-[10px] font-mono text-zinc-500">
                     {{ item.itemKey }}
+                    <span v-if="item.version !== undefined" class="text-zinc-600"> • v{{ item.version }}</span>
+                    <span v-if="item.sortOrder !== undefined" class="text-zinc-600"> • #{{ item.sortOrder }}</span>
                   </div>
                 </div>
               </div>
@@ -251,8 +339,9 @@ const goToPage = (page: number) => {
 
                 <button
                   @click="emit('deleteItem', item.id)"
-                  :title="localeStore.t('Xóa trang phục', 'Delete skin')"
-                  class="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-red-950/30 rounded transition-colors cursor-pointer"
+                  :disabled="isDefaultProtectedSkin(item)"
+                  :title="isDefaultProtectedSkin(item) ? localeStore.t('Nhân vật mặc định kane được bảo vệ, không thể xóa', 'Default character kane is protected and cannot be deleted') : localeStore.t('Xóa trang phục', 'Delete skin')"
+                  class="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-red-950/30 rounded transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   <Trash2 class="w-4 h-4" />
                 </button>
@@ -365,8 +454,9 @@ const goToPage = (page: number) => {
               </button>
               <button
                 @click="emit('deleteItem', item.id)"
-                class="p-1.5 bg-[#181d28] border border-[#2a3040] hover:border-red-500 text-zinc-400 hover:text-red-400 rounded transition-colors cursor-pointer"
-                :title="localeStore.t('Xóa trang phục', 'Delete skin')"
+                :disabled="isDefaultProtectedSkin(item)"
+                class="p-1.5 bg-[#181d28] border border-[#2a3040] hover:border-red-500 text-zinc-400 hover:text-red-400 rounded transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                :title="isDefaultProtectedSkin(item) ? localeStore.t('Nhân vật mặc định kane được bảo vệ, không thể xóa', 'Default character kane is protected and cannot be deleted') : localeStore.t('Xóa trang phục', 'Delete skin')"
               >
                 <Trash2 class="w-3.5 h-3.5" />
               </button>
@@ -379,13 +469,13 @@ const goToPage = (page: number) => {
     <!-- Footer Stats & Pagination -->
     <div class="p-4 border-t border-[#222732] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-400 font-mono bg-[#141822]">
       <div>
-        {{ localeStore.t('Hiển thị', 'Showing') }} <strong class="text-white">{{ paginatedItems.length }}</strong> {{ localeStore.t('trên tổng số', 'of') }} <strong class="text-amber-400">{{ filteredItems.length }}</strong> {{ localeStore.t('trang phục', 'skins') }}
+        {{ localeStore.t('Hiển thị', 'Showing') }} <strong class="text-white">{{ paginatedItems.length }}</strong> {{ localeStore.t('trên tổng số', 'of') }} <strong class="text-amber-400">{{ activeTotalItems }}</strong> {{ localeStore.t('trang phục', 'skins') }}
       </div>
 
-      <div v-if="totalPages > 1" class="flex items-center gap-1.5 select-none">
+      <div v-if="activeTotalPages > 1" class="flex items-center gap-1.5 select-none">
         <button
-          @click="goToPage(currentPage - 1)"
-          :disabled="currentPage === 1"
+          @click="goToPage(activePage - 1)"
+          :disabled="activePage === 1"
           class="p-1.5 rounded bg-[#181d28] border border-[#262c3b] hover:border-amber-400 text-zinc-300 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
           :title="localeStore.t('Trang trước', 'Previous page')"
         >
@@ -393,12 +483,12 @@ const goToPage = (page: number) => {
         </button>
 
         <span class="px-2.5 py-1 bg-[#11141c] border border-[#222732] rounded text-white font-bold text-xs">
-          {{ localeStore.t('Trang', 'Page') }} {{ currentPage }} / {{ totalPages }}
+          {{ localeStore.t('Trang', 'Page') }} {{ activePage }} / {{ activeTotalPages }}
         </span>
 
         <button
-          @click="goToPage(currentPage + 1)"
-          :disabled="currentPage === totalPages"
+          @click="goToPage(activePage + 1)"
+          :disabled="activePage === activeTotalPages"
           class="p-1.5 rounded bg-[#181d28] border border-[#262c3b] hover:border-amber-400 text-zinc-300 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
           :title="localeStore.t('Trang tiếp', 'Next page')"
         >

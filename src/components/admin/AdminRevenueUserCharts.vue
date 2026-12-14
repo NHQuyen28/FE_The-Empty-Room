@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { CreditCard, Users, Calendar } from 'lucide-vue-next'
 import type { AdminOrder, AdminUser } from '../../types/admin'
 import { formatVND } from '../../utils/formatters'
@@ -19,84 +19,110 @@ const props = defineProps<{
   chartPoints: ChartPointInput[]
 }>()
 
+const emit = defineEmits<{
+  (e: 'requestDays', days: number): void
+}>()
+
 type RangePreset = '7d' | '30d' | '90d' | 'custom'
 
 const MAX_CUSTOM_DAYS = 90 // Giới hạn tối đa 90 ngày
 
+// Chuyển đổi Date sang YYYY-MM-DD theo múi giờ Việt Nam (UTC+7) khớp Aggregation của BE
+const vnDatePartsFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+})
+
 const toIsoDate = (d: Date): string => {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+  return vnDatePartsFormatter.format(d)
 }
+
+// Phép toán ngày thuần trên chuỗi YYYY-MM-DD (không bị lệch theo local timezone trình duyệt)
+const parseIsoKeyToUtcMs = (isoKey: string): number | null => {
+  const m = isoKey.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return null
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+}
+
+const formatUtcMsToIsoKey = (ms: number): string => {
+  const d = new Date(ms)
+  const y = d.getUTCFullYear()
+  const mo = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${mo}-${day}`
+}
+
+const shiftIsoKey = (isoKey: string, deltaDays: number): string => {
+  const ms = parseIsoKeyToUtcMs(isoKey)
+  if (ms === null) return isoKey
+  return formatUtcMsToIsoKey(ms + deltaDays * 86_400_000)
+}
+
+const getTodayVnIsoKey = (): string => toIsoDate(new Date())
 
 const parseDateToKey = (raw?: string): string | null => {
   if (!raw) return null
-  const matchIso = raw.match(/^(\d{4}-\d{2}-\d{2})/)
+  const matchIso = raw.match(/^(\d{4}-\d{2}-\d{2})$/)
   if (matchIso) return matchIso[1]
   const matchVn = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})/)
   if (matchVn) return `${matchVn[3]}-${matchVn[2]}-${matchVn[1]}`
-  const ts = Date.parse(raw)
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw.trim()) ? `${raw.trim()}Z` : raw
+  const ts = Date.parse(normalized)
   return isNaN(ts) ? null : toIsoDate(new Date(ts))
 }
 
 const createRangeControls = () => {
-  const today = new Date()
-  const weekAgo = new Date(today)
-  weekAgo.setDate(today.getDate() - 6)
+  const todayKey = getTodayVnIsoKey()
+  const weekAgoKey = shiftIsoKey(todayKey, -6)
 
   const preset = ref<RangePreset>('7d')
-  const fromDate = ref<string>(toIsoDate(weekAgo))
-  const toDate = ref<string>(toIsoDate(today))
+  const fromDate = ref<string>(weekAgoKey)
+  const toDate = ref<string>(todayKey)
   const rangeWarning = ref<string>('')
 
   const clampCustomRange = (changed: 'from' | 'to') => {
     rangeWarning.value = ''
     if (!fromDate.value || !toDate.value) return
-    const start = new Date(fromDate.value)
-    const end = new Date(toDate.value)
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) return
+    const startMs = parseIsoKeyToUtcMs(fromDate.value)
+    const endMs = parseIsoKeyToUtcMs(toDate.value)
+    if (startMs === null || endMs === null) return
 
-    if (start > end) {
+    if (startMs > endMs) {
       if (changed === 'from') toDate.value = fromDate.value
       else fromDate.value = toDate.value
       return
     }
 
-    const diffDays = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
+    const diffDays = Math.round((endMs - startMs) / 86_400_000) + 1
     if (diffDays > MAX_CUSTOM_DAYS) {
       if (changed === 'from') {
-        const clamped = new Date(start)
-        clamped.setDate(start.getDate() + MAX_CUSTOM_DAYS - 1)
-        toDate.value = toIsoDate(clamped)
+        toDate.value = formatUtcMsToIsoKey(startMs + (MAX_CUSTOM_DAYS - 1) * 86_400_000)
       } else {
-        const clamped = new Date(end)
-        clamped.setDate(end.getDate() - (MAX_CUSTOM_DAYS - 1))
-        fromDate.value = toIsoDate(clamped)
+        fromDate.value = formatUtcMsToIsoKey(endMs - (MAX_CUSTOM_DAYS - 1) * 86_400_000)
       }
       rangeWarning.value = localeStore.t('Giới hạn tối đa 90 ngày', 'Max 90 days')
     }
   }
 
   const getDateKeys = (): string[] => {
-    const end = preset.value === 'custom' && toDate.value ? new Date(toDate.value) : new Date()
-    let start: Date
+    const endKey = preset.value === 'custom' && toDate.value ? toDate.value : getTodayVnIsoKey()
+    let startKey: string
     if (preset.value === 'custom' && fromDate.value) {
-      start = new Date(fromDate.value)
+      startKey = fromDate.value
     } else {
       const days = preset.value === '7d' ? 7 : preset.value === '30d' ? 30 : 90
-      start = new Date(end)
-      start.setDate(end.getDate() - (days - 1))
+      startKey = shiftIsoKey(endKey, -(days - 1))
     }
 
-    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return []
+    const startMs = parseIsoKeyToUtcMs(startKey)
+    const endMs = parseIsoKeyToUtcMs(endKey)
+    if (startMs === null || endMs === null || startMs > endMs) return []
 
     const keys: string[] = []
-    const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate())
-    const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
-    while (cur <= endDay && keys.length < MAX_CUSTOM_DAYS) {
-      keys.push(toIsoDate(cur))
-      cur.setDate(cur.getDate() + 1)
+    for (let cur = startMs; cur <= endMs && keys.length < MAX_CUSTOM_DAYS; cur += 86_400_000) {
+      keys.push(formatUtcMsToIsoKey(cur))
     }
     return keys
   }
@@ -113,6 +139,26 @@ const createRangeControls = () => {
 
 const revenueRange = createRangeControls()
 const userRange = createRangeControls()
+
+// Yêu cầu BE trả thêm ngày khi admin chuyển sang 90d hoặc custom vượt 30 ngày
+const calcDaysFromToday = (fromStr: string): number => {
+  if (!fromStr) return 30
+  const start = new Date(fromStr)
+  if (isNaN(start.getTime())) return 30
+  const diff = Math.ceil((Date.now() - start.getTime()) / 86_400_000) + 2
+  return Math.min(365, Math.max(30, diff))
+}
+
+watch(
+  () => [revenueRange.preset.value, revenueRange.fromDate.value, userRange.preset.value, userRange.fromDate.value],
+  () => {
+    let needed = 30
+    if (revenueRange.preset.value === '90d' || userRange.preset.value === '90d') needed = Math.max(needed, 90)
+    if (revenueRange.preset.value === 'custom') needed = Math.max(needed, calcDaysFromToday(revenueRange.fromDate.value))
+    if (userRange.preset.value === 'custom') needed = Math.max(needed, calcDaysFromToday(userRange.fromDate.value))
+    if (needed > 30) emit('requestDays', needed)
+  }
+)
 
 const chartPointMap = computed(() => {
   const map = new Map<string, ChartPointInput>()
@@ -145,11 +191,16 @@ const newUsersByDate = computed(() => {
 const revenueData = computed(() => {
   const keys = revenueRange.getDateKeys()
   return keys.map(date => {
-    const orderAmt = revenueByDate.value.get(date) || 0
-    const fallbackAmt = chartPointMap.value.get(date)?.revenue || 0
+    // Ưu tiên số liệu MongoDB Aggregation chuẩn xác từ BE (/charts?days=) theo UTC+7
+    if (chartPointMap.value.has(date)) {
+      return {
+        date,
+        amount: Number(chartPointMap.value.get(date)?.revenue || 0)
+      }
+    }
     return {
       date,
-      amount: orderAmt > 0 ? orderAmt : fallbackAmt
+      amount: revenueByDate.value.get(date) || 0
     }
   })
 })
@@ -157,11 +208,15 @@ const revenueData = computed(() => {
 const userGrowth = computed(() => {
   const keys = userRange.getDateKeys()
   return keys.map(date => {
-    const userCnt = newUsersByDate.value.get(date) || 0
-    const fallbackCnt = chartPointMap.value.get(date)?.newUsers || 0
+    if (chartPointMap.value.has(date)) {
+      return {
+        date,
+        newUsers: Number(chartPointMap.value.get(date)?.newUsers || 0)
+      }
+    }
     return {
       date,
-      newUsers: userCnt > 0 ? userCnt : fallbackCnt
+      newUsers: newUsersByDate.value.get(date) || 0
     }
   })
 })
@@ -227,6 +282,7 @@ const polylinePoints = computed(() => {
           <CreditCard class="w-4 h-4 text-amber-400" />
           <h2 class="text-base font-bold text-white">
             {{ localeStore.t('Doanh Thu Thanh Toán', 'Payment Revenue') }} ({{ revenueRange.label.value }})
+            <span class="text-[10px] font-mono text-slate-500 font-normal ml-1">UTC+7</span>
           </h2>
         </div>
 
@@ -366,6 +422,7 @@ const polylinePoints = computed(() => {
           <Users class="w-4 h-4 text-sky-400" />
           <h2 class="text-base font-bold text-white">
             {{ localeStore.t('Tăng Trưởng Người Dùng Mới', 'New User Growth') }} ({{ userRange.label.value }})
+            <span class="text-[10px] font-mono text-slate-500 font-normal ml-1">UTC+7</span>
           </h2>
         </div>
 

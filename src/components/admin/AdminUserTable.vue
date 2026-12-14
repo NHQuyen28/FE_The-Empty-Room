@@ -16,8 +16,10 @@ import type { AdminUser } from '../../types/admin'
 import { formatVND, formatDate } from '../../utils/formatters'
 import DataLoading from '../common/DataLoading.vue'
 import { useLocaleStore } from '../../stores/locale'
+import { useAuthStore } from '../../stores/auth'
 
 const localeStore = useLocaleStore()
+const authStore = useAuthStore()
 
 const props = withDefaults(
   defineProps<{
@@ -26,9 +28,17 @@ const props = withDefaults(
     selectedStatus: string
     sortBy: string
     isLoading?: boolean
+    serverPagination?: boolean
+    currentPage?: number
+    totalPages?: number
+    totalItems?: number
   }>(),
   {
-    isLoading: false
+    isLoading: false,
+    serverPagination: false,
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0
   }
 )
 
@@ -36,6 +46,7 @@ const emit = defineEmits<{
   (e: 'update:searchQuery', val: string): void
   (e: 'update:selectedStatus', val: string): void
   (e: 'update:sortBy', val: string): void
+  (e: 'update:currentPage', val: number): void
   (e: 'ban', user: AdminUser): void
   (e: 'banUser', user: AdminUser): void
 }>()
@@ -45,15 +56,17 @@ const handleBanClick = (user: AdminUser) => {
   emit('banUser', user)
 }
 
-// Phân trang
-const currentPage = ref(1)
-const itemsPerPage = 8
+const canBanUser = (user: AdminUser) =>
+  user.role?.toLowerCase() !== 'admin' && user.id !== authStore.user?.id
 
-// Tự động quay về trang 1 khi thay đổi tìm kiếm hoặc bộ lọc
+// Phân trang nội bộ khi lọc/sort client-side (PAYING / sort)
+const localPage = ref(1)
+const itemsPerPage = 10
+
 watch(
   () => [props.searchQuery, props.selectedStatus, props.sortBy],
   () => {
-    currentPage.value = 1
+    localPage.value = 1
   }
 )
 
@@ -61,50 +74,59 @@ watch(
 const filteredUsers = computed(() => {
   let list = Array.isArray(props.users) ? [...props.users] : []
 
-  // Tìm kiếm theo Username hoặc Email hoặc ID
-  if (props.searchQuery && props.searchQuery.trim()) {
-    const q = props.searchQuery.toLowerCase().trim()
-    list = list.filter(u =>
-      (u.username || '').toLowerCase().includes(q) ||
-      (u.email || '').toLowerCase().includes(q) ||
-      (u.id || '').toLowerCase().includes(q)
-    )
+  if (!props.serverPagination) {
+    if (props.searchQuery && props.searchQuery.trim()) {
+      const q = props.searchQuery.toLowerCase().trim()
+      list = list.filter(u =>
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.id || '').toLowerCase().includes(q)
+      )
+    }
+
+    if (props.selectedStatus === 'ACTIVE') {
+      list = list.filter(u => u.status === 'ACTIVE')
+    } else if (props.selectedStatus === 'BANNED') {
+      list = list.filter(u => u.status === 'BANNED')
+    } else if (props.selectedStatus === 'PENDING') {
+      list = list.filter(u => u.status === 'PENDING')
+    } else if (props.selectedStatus === 'PAYING') {
+      list = list.filter(u => (u.totalSpent || 0) > 0)
+    }
   }
 
-  // Lọc theo trạng thái
-  if (props.selectedStatus === 'ACTIVE') {
-    list = list.filter(u => u.status === 'ACTIVE')
-  } else if (props.selectedStatus === 'BANNED') {
-    list = list.filter(u => u.status === 'BANNED')
-  } else if (props.selectedStatus === 'PENDING') {
-    list = list.filter(u => u.status === 'PENDING')
-  } else if (props.selectedStatus === 'PAYING') {
-    list = list.filter(u => (u.totalSpent || 0) > 0)
-  }
-
-  // Sắp xếp
   if (props.sortBy === 'spent') {
     list.sort((a, b) => (b.totalSpent || 0) - (a.totalSpent || 0))
   } else if (props.sortBy === 'oldest') {
     list.sort((a, b) => String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || '')))
-  } else {
-    // newest (mặc định)
+  } else if (!props.serverPagination) {
     list.sort((a, b) => String(b.createdAt || b.id || '').localeCompare(String(a.createdAt || a.id || '')))
   }
 
   return list
 })
 
-const totalPages = computed(() => Math.ceil(filteredUsers.value.length / itemsPerPage) || 1)
+const activePage = computed(() => (props.serverPagination ? props.currentPage : localPage.value))
+const activeTotalPages = computed(() =>
+  props.serverPagination ? Math.max(1, props.totalPages) : (Math.ceil(filteredUsers.value.length / itemsPerPage) || 1)
+)
+const activeTotalItems = computed(() =>
+  props.serverPagination ? props.totalItems : filteredUsers.value.length
+)
 
 const paginatedUsers = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
+  if (props.serverPagination) return filteredUsers.value
+  const start = (localPage.value - 1) * itemsPerPage
   return filteredUsers.value.slice(start, start + itemsPerPage)
 })
 
 const goToPage = (page: number) => {
-  if (page >= 1 && page <= totalPages.value) {
-    currentPage.value = page
+  if (page >= 1 && page <= activeTotalPages.value) {
+    if (props.serverPagination) {
+      emit('update:currentPage', page)
+    } else {
+      localPage.value = page
+    }
   }
 }
 
@@ -181,6 +203,13 @@ const getStatusBadge = (status: string) => {
           >
             {{ localeStore.t('Bị khóa', 'Banned') }}
           </button>
+          <button
+            @click="emit('update:selectedStatus', 'PENDING')"
+            class="px-2.5 py-1 rounded transition cursor-pointer font-medium"
+            :class="selectedStatus === 'PENDING' ? 'bg-amber-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
+          >
+            {{ localeStore.t('Chờ duyệt', 'Pending') }}
+          </button>
         </div>
 
         <!-- Sort By Dropdown -->
@@ -248,7 +277,7 @@ const getStatusBadge = (status: string) => {
                   :to="'/admin/users/' + user.id"
                   class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 select-none hover:scale-105 hover:ring-2 hover:ring-amber-400 transition"
                   :class="user.role?.toLowerCase() === 'admin' ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40' : 'bg-slate-800 text-slate-300'"
-                  title="Xem hồ sơ người dùng"
+                  :title="localeStore.t('Xem hồ sơ người dùng', 'View user profile')"
                 >
                   {{ (user.username || '??').slice(0, 2).toUpperCase() }}
                 </RouterLink>
@@ -259,9 +288,9 @@ const getStatusBadge = (status: string) => {
                     <RouterLink
                       :to="'/admin/users/' + user.id"
                       class="font-bold text-white text-sm truncate hover:text-amber-400 hover:underline transition cursor-pointer"
-                      title="Click để vào xem hồ sơ người dùng"
+                      :title="localeStore.t('Bấm để xem hồ sơ người dùng', 'Click to view user profile')"
                     >
-                      {{ user.username || 'Khách' }}
+                      {{ user.username || localeStore.t('Khách', 'Guest') }}
                     </RouterLink>
                     <span v-if="user.role?.toLowerCase() === 'admin'" class="px-1.5 py-0.2 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 shrink-0">
                       ADMIN
@@ -274,15 +303,21 @@ const getStatusBadge = (status: string) => {
               </div>
             </td>
 
-            <!-- Cột 2: Trạng thái -->
+            <!-- Cột 2: Trạng thái & Trực tuyến -->
             <td class="py-3 px-3 whitespace-nowrap">
-              <span
-                class="px-2 py-0.5 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-                :class="getStatusBadge(user.status).class"
-              >
-                <span class="w-1.5 h-1.5 rounded-full" :class="user.status === 'ACTIVE' ? 'bg-emerald-400' : user.status === 'BANNED' ? 'bg-rose-400' : 'bg-amber-400'"></span>
-                <span>{{ getStatusBadge(user.status).text }}</span>
-              </span>
+              <div class="flex flex-col items-start gap-1">
+                <span
+                  class="px-2 py-0.5 rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                  :class="getStatusBadge(user.status).class"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full" :class="user.status === 'ACTIVE' ? 'bg-emerald-400' : user.status === 'BANNED' ? 'bg-rose-400' : 'bg-amber-400'"></span>
+                  <span>{{ getStatusBadge(user.status).text }}</span>
+                </span>
+                <div v-if="user.isWebOnline || user.isGameOnline" class="flex items-center gap-1">
+                  <span v-if="user.isWebOnline" class="px-1.5 py-0 rounded text-[9px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">WEB</span>
+                  <span v-if="user.isGameOnline" class="px-1.5 py-0 rounded text-[9px] font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">GAME</span>
+                </div>
+              </div>
             </td>
 
             <!-- Cột 3: Vai trò -->
@@ -328,9 +363,9 @@ const getStatusBadge = (status: string) => {
                   <UserCog class="w-4 h-4" />
                 </RouterLink>
 
-                <!-- Nút Khóa / Mở Khóa Nhanh -->
+                <!-- Nút Khóa / Mở Khóa Nhanh (Ẩn với Admin & chính tài khoản đang đăng nhập) -->
                 <button
-                  v-if="user.role?.toLowerCase() !== 'admin'"
+                  v-if="canBanUser(user)"
                   @click="handleBanClick(user)"
                   class="p-2 rounded-lg transition cursor-pointer border border-transparent"
                   :class="user.status === 'BANNED' ? 'hover:bg-emerald-500/15 text-rose-400 hover:text-emerald-400 hover:border-emerald-500/30' : 'hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 hover:border-rose-500/30'"
@@ -358,31 +393,31 @@ const getStatusBadge = (status: string) => {
 
     <!-- Thanh Phân Trang & Thống Kê Footer -->
     <div
-      v-if="!isLoading && filteredUsers.length > 0"
+      v-if="!isLoading && paginatedUsers.length > 0"
       class="pt-3 border-t border-[#1f2533] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400 font-mono"
     >
       <div>
-        {{ localeStore.t('Hiển thị', 'Showing') }} <strong class="text-white">{{ paginatedUsers.length }}</strong> {{ localeStore.t('trên tổng số', 'of') }} <strong class="text-amber-400">{{ filteredUsers.length }}</strong> {{ localeStore.t('tài khoản', 'accounts') }}
+        {{ localeStore.t('Hiển thị', 'Showing') }} <strong class="text-white">{{ paginatedUsers.length }}</strong> {{ localeStore.t('trên tổng số', 'of') }} <strong class="text-amber-400">{{ activeTotalItems }}</strong> {{ localeStore.t('tài khoản', 'accounts') }}
       </div>
 
       <div class="flex items-center gap-1.5 select-none">
         <button
-          @click="goToPage(currentPage - 1)"
-          :disabled="currentPage === 1"
-          class="p-1.5 rounded bg-[#181d28] border border-[#262c3b] hover:border-amber-400 text-zinc-300 disabled:opacity-40 disabled:pointer-events-none transition"
+          @click="goToPage(activePage - 1)"
+          :disabled="activePage === 1"
+          class="p-1.5 rounded bg-[#181d28] border border-[#262c3b] hover:border-amber-400 text-zinc-300 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
           :title="localeStore.t('Trang trước', 'Previous page')"
         >
           <ChevronLeft class="w-4 h-4" />
         </button>
 
         <span class="px-3 py-1 bg-[#141822] border border-[#222732] rounded text-white font-bold">
-          {{ localeStore.t('Trang', 'Page') }} {{ currentPage }} / {{ totalPages }}
+          {{ localeStore.t('Trang', 'Page') }} {{ activePage }} / {{ activeTotalPages }}
         </span>
 
         <button
-          @click="goToPage(currentPage + 1)"
-          :disabled="currentPage === totalPages"
-          class="p-1.5 rounded bg-[#181d28] border border-[#262c3b] hover:border-amber-400 text-zinc-300 disabled:opacity-40 disabled:pointer-events-none transition"
+          @click="goToPage(activePage + 1)"
+          :disabled="activePage === activeTotalPages"
+          class="p-1.5 rounded bg-[#181d28] border border-[#262c3b] hover:border-amber-400 text-zinc-300 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
           :title="localeStore.t('Trang tiếp', 'Next page')"
         >
           <ChevronRight class="w-4 h-4" />

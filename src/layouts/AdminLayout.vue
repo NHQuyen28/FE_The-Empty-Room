@@ -6,18 +6,24 @@ import {
   Users,
   ShoppingBag,
   Newspaper,
+  Ticket,
+  Scale,
+  ClipboardList,
+  Activity,
   ExternalLink,
   Menu,
   LogOut,
   X
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth'
+import { useAdminStore } from '../stores/admin'
 import { useLocaleStore } from '../stores/locale'
 import { isLocalDevMode } from '../utils/env'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const adminStore = useAdminStore()
 const localeStore = useLocaleStore()
 
 const isSidebarOpen = ref(true)
@@ -26,11 +32,24 @@ const toggleSidebar = () => {
 }
 
 const isLogoutModalOpen = ref(false)
+const isLoggingOut = ref(false)
 
 const handleConfirmLogout = async () => {
-  await authStore.logout()
-  isLogoutModalOpen.value = false
-  router.push('/login')
+  if (isLoggingOut.value) return
+  isLoggingOut.value = true
+  try {
+    await authStore.logout()
+    isLogoutModalOpen.value = false
+    router.push('/login')
+  } finally {
+    isLoggingOut.value = false
+  }
+}
+
+const handleKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && isLogoutModalOpen.value && !isLoggingOut.value) {
+    isLogoutModalOpen.value = false
+  }
 }
 
 // Tối ưu hóa phản hồi responsive trên thiết bị di động & Kiểm tra đặc quyền Admin
@@ -50,16 +69,12 @@ onMounted(() => {
     isSidebarOpen.value = false
   }
 
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && isLogoutModalOpen.value) {
-      isLogoutModalOpen.value = false
-    }
-  }
   window.addEventListener('keydown', handleKeyDown)
+  void adminStore.fetchPendingReconciliationCount()
+})
 
-  onUnmounted(() => {
-    window.removeEventListener('keydown', handleKeyDown)
-  })
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeyDown)
 })
 
 // Tự động thu gọn sidebar trên di động khi chuyển route
@@ -76,22 +91,50 @@ const navItems = computed(() => [
   {
     name: localeStore.t('Tổng Quan Dashboard', 'Dashboard Overview'),
     path: '/admin/dashboard',
-    icon: LayoutDashboard
+    icon: LayoutDashboard,
+    badge: 0
   },
   {
     name: localeStore.t('Quản Lý Người Dùng', 'User Management'),
     path: '/admin/users',
-    icon: Users
+    icon: Users,
+    badge: 0
   },
   {
     name: localeStore.t('Quản Lý Giao Dịch & Cửa Hàng', 'Orders & Store'),
     path: '/admin/store',
-    icon: ShoppingBag
+    icon: ShoppingBag,
+    badge: 0
+  },
+  {
+    name: localeStore.t('Đối Soát Late-PAID', 'Late-PAID Reconciliations'),
+    path: '/admin/reconciliations',
+    icon: Scale,
+    badge: adminStore.pendingReconciliationCount
+  },
+  {
+    name: localeStore.t('Kho Mã Quà Tặng', 'Reward Tickets'),
+    path: '/admin/tickets',
+    icon: Ticket,
+    badge: 0
   },
   {
     name: localeStore.t('Quản Trị Bản Tin (CMS)', 'News CMS'),
     path: '/admin/news',
-    icon: Newspaper
+    icon: Newspaper,
+    badge: 0
+  },
+  {
+    name: localeStore.t('Nhật Ký Kiểm Toán', 'Audit Logs'),
+    path: '/admin/audit-logs',
+    icon: ClipboardList,
+    badge: 0
+  },
+  {
+    name: localeStore.t('Sức Khỏe Hệ Thống', 'System Health'),
+    path: '/admin/system',
+    icon: Activity,
+    badge: 0
   }
 ])
 </script>
@@ -107,7 +150,7 @@ const navItems = computed(() => [
           <button
             @click="toggleSidebar"
             class="p-2 rounded text-slate-400 hover:text-white hover:bg-[#1a1f2c] transition cursor-pointer flex items-center justify-center"
-            title="Thu gọn / Mở rộng Sidebar"
+            :title="localeStore.t('Thu gọn / Mở rộng Sidebar', 'Toggle Sidebar')"
           >
             <Menu class="w-5 h-5" />
           </button>
@@ -167,7 +210,7 @@ const navItems = computed(() => [
             v-for="item in navItems"
             :key="item.path"
             :to="item.path"
-            class="flex items-center gap-3 px-3 py-2.5 rounded-md transition text-sm font-medium group"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-md transition text-sm font-medium group relative"
             :class="[
               route.path === item.path || (item.path !== '/admin/dashboard' && route.path.startsWith(item.path))
                 ? 'bg-amber-400 text-black font-bold shadow'
@@ -178,6 +221,13 @@ const navItems = computed(() => [
           >
             <component :is="item.icon" class="w-5 h-5 shrink-0" />
             <span v-if="isSidebarOpen" class="truncate flex-1">{{ item.name }}</span>
+            <span
+              v-if="item.badge > 0"
+              class="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-red-600 text-white shrink-0"
+              :class="isSidebarOpen ? '' : 'absolute -top-1 -right-1 min-w-[16px] text-center px-1 leading-none'"
+            >
+              {{ item.badge > 99 ? '99+' : item.badge }}
+            </span>
           </RouterLink>
         </div>
 
@@ -192,7 +242,7 @@ const navItems = computed(() => [
                 (authStore.user?.id && route.path === '/admin/users/' + authStore.user.id) ? 'bg-[#181d28] border border-amber-400/40' : '',
                 isSidebarOpen ? '' : 'justify-center p-1'
               ]"
-              title="Xem hồ sơ Quản trị viên"
+              :title="localeStore.t('Xem hồ sơ Quản trị viên', 'View Administrator Profile')"
             >
               <div class="w-8 h-8 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 flex items-center justify-center font-bold text-xs shrink-0 group-hover:bg-amber-400 group-hover:text-black transition">
                 AD
@@ -212,7 +262,7 @@ const navItems = computed(() => [
               v-if="isSidebarOpen"
               @click="isLogoutModalOpen = true"
               class="p-2 text-slate-400 hover:text-red-400 hover:bg-red-950/40 rounded-md transition cursor-pointer shrink-0"
-              title="Đăng xuất khỏi phiên quản trị"
+              :title="localeStore.t('Đăng xuất khỏi phiên quản trị', 'Sign out of Admin session')"
             >
               <LogOut class="w-4 h-4" />
             </button>
@@ -250,7 +300,7 @@ const navItems = computed(() => [
             <div class="p-2 rounded bg-red-950/60 border border-red-700/50">
               <LogOut class="w-4 h-4" />
             </div>
-            <span>XÁC NHẬN ĐĂNG XUẤT</span>
+            <span>{{ localeStore.t('XÁC NHẬN ĐĂNG XUẤT', 'CONFIRM LOGOUT') }}</span>
           </div>
 
           <button
@@ -264,10 +314,16 @@ const navItems = computed(() => [
         <!-- Modal Body -->
         <div class="p-6 space-y-3 text-sm">
           <p class="text-zinc-200 leading-relaxed">
-            Bạn có chắc chắn muốn kết thúc phiên làm việc Quản trị viên và đăng xuất khỏi The Empty Room?
+            {{ localeStore.t(
+              'Bạn có chắc chắn muốn kết thúc phiên làm việc Quản trị viên và đăng xuất khỏi The Empty Room?',
+              'Are you sure you want to end your Administrator session and sign out of The Empty Room?'
+            ) }}
           </p>
           <div class="p-3 bg-red-950/30 border border-red-800/40 rounded text-red-300 text-xs font-mono">
-            Hệ thống sẽ dọn dẹp phiên làm việc của tài khoản và chuyển bạn về trang Đăng nhập.
+            {{ localeStore.t(
+              'Hệ thống sẽ dọn dẹp phiên làm việc của tài khoản và chuyển bạn về trang Đăng nhập.',
+              'Your session will be cleared and you will be redirected to the Login page.'
+            ) }}
           </div>
         </div>
 
@@ -276,17 +332,19 @@ const navItems = computed(() => [
           <button
             type="button"
             @click="isLogoutModalOpen = false"
-            class="px-4 py-2 rounded text-zinc-400 hover:text-white hover:bg-[#1f2533] transition"
+            :disabled="isLoggingOut"
+            class="px-4 py-2 rounded text-zinc-400 hover:text-white hover:bg-[#1f2533] transition disabled:opacity-50 cursor-pointer"
           >
-            Hủy Bỏ
+            {{ localeStore.t('Hủy Bỏ', 'Cancel') }}
           </button>
           <button
             type="button"
             @click="handleConfirmLogout"
-            class="px-5 py-2 rounded font-bold bg-red-600 text-white hover:bg-red-500 transition shadow-md shadow-red-600/30 flex items-center gap-1.5"
+            :disabled="isLoggingOut"
+            class="px-5 py-2 rounded font-bold bg-red-600 text-white hover:bg-red-500 transition shadow-md shadow-red-600/30 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
           >
             <LogOut class="w-3.5 h-3.5" />
-            <span>Đăng Xuất Ngay</span>
+            <span>{{ isLoggingOut ? localeStore.t('Đang đăng xuất...', 'Signing out...') : localeStore.t('Đăng Xuất Ngay', 'Log Out Now') }}</span>
           </button>
         </div>
       </div>

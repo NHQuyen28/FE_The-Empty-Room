@@ -3,10 +3,10 @@ import type { ApiResponse } from '../types/api'
 import type {
   AuthResponse,
   AuthUser,
+  PublicUserResponse,
   ChangePasswordRequest,
   ForgotPasswordRequest,
   LoginRequest,
-  LogoutRequest,
   RegisterRequest,
   ResetPasswordRequest,
   UpdateProfileRequest,
@@ -17,10 +17,7 @@ import type {
 export const authService = {
   // Đăng ký
   register(payload: RegisterRequest) {
-    return api.post<any, ApiResponse<{ id: string; username: string; email: string; status: string }>>(
-      '/api/auth/register',
-      payload
-    )
+    return api.post<any, ApiResponse<null>>('/api/auth/register', payload)
   },
 
   // Xác thực OTP (đa năng: register hoặc reset_password)
@@ -35,51 +32,60 @@ export const authService = {
 
   // Đổi mã SSO 1 lần từ Unity game lấy phiên đăng nhập Web
   exchangeSsoCode(code: string) {
-    return api.post<any, ApiResponse<AuthResponse>>('/api/Auth/sso-exchange', { code })
+    return api.post<any, ApiResponse<AuthResponse>>('/api/auth/sso-exchange', { code })
   },
 
-  // Đăng xuất theo platform (mặc định 'web')
-  logout(payload: LogoutRequest = { platform: 'web' }) {
-    return api.post<any, ApiResponse<null>>('/api/auth/logout', payload)
+  // Đăng xuất — BE đọc platform & jti trực tiếp từ JWT claim (không gửi body platform thừa)
+  logout() {
+    return api.post<any, ApiResponse<string | null>>('/api/auth/logout')
   },
 
-  // Heartbeat duy trì trạng thái online trên web và kiểm tra phiên còn hiệu lực
-  heartbeat(payload: LogoutRequest = { platform: 'web' }) {
-    return api.post<any, ApiResponse<null>>('/api/auth/heartbeat', payload)
+  // Heartbeat duy trì trạng thái online — BE đọc platform & jti trực tiếp từ JWT claim
+  heartbeat(options?: { silent?: boolean }) {
+    return api.post<any, ApiResponse<string | null>>(
+      '/api/auth/heartbeat',
+      undefined,
+      options?.silent ? ({ _skipUnauthorizedEvent: true } as any) : undefined
+    )
   },
 
   // Quên mật khẩu
   forgotPassword(payload: ForgotPasswordRequest) {
-    return api.post<any, ApiResponse<null>>('/api/auth/forgot-password', payload)
+    return api.post<any, ApiResponse<string | null>>('/api/auth/forgot-password', payload)
   },
 
   // Gửi lại OTP xác thực email đăng ký
   resendVerificationOtp(email: string) {
-    return api.post<any, ApiResponse<null>>('/api/auth/resend-verification-otp', { email })
+    return api.post<any, ApiResponse<string | null>>('/api/auth/resend-verification-otp', { email })
   },
 
   // Gửi lại OTP quên mật khẩu
   resendForgotPasswordOtp(email: string) {
-    return api.post<any, ApiResponse<null>>('/api/auth/resend-forgot-password-otp', { email })
+    return api.post<any, ApiResponse<string | null>>('/api/auth/resend-forgot-password-otp', { email })
   },
 
   // Đặt lại mật khẩu
   resetPassword(payload: ResetPasswordRequest) {
-    return api.post<any, ApiResponse<null>>('/api/auth/reset-password', payload)
+    return api.post<any, ApiResponse<string | null>>('/api/auth/reset-password', payload)
   },
 
-  // Lấy thông tin cá nhân hiện tại
+  // Lấy thông tin cá nhân hiện tại (canonical: /api/users/me)
   getProfile() {
-    return api.get<any, ApiResponse<AuthUser>>('/api/user/profile')
+    return api.get<any, ApiResponse<AuthUser>>('/api/users/me')
+  },
+
+  // Lấy hồ sơ user theo ID (chính chủ/Admin nhận full UserResponse; user khác nhận PublicUserResponse)
+  getUserById(id: string) {
+    return api.get<any, ApiResponse<AuthUser | PublicUserResponse>>(`/api/users/${encodeURIComponent(id)}`)
   },
 
   // Cập nhật thông tin cá nhân
   updateProfile(payload: UpdateProfileRequest) {
-    return api.put<any, ApiResponse<AuthUser>>('/api/user/profile', payload)
+    return api.put<any, ApiResponse<AuthUser>>('/api/users/profile', payload)
   },
 
-  // Đổi mật khẩu
+  // Đổi mật khẩu (BE tự thu hồi toàn bộ phiên Web & Game sau khi đổi)
   changePassword(payload: ChangePasswordRequest) {
-    return api.put<any, ApiResponse<null>>('/api/user/change-password', payload)
+    return api.put<any, ApiResponse<string | null>>('/api/users/change-password', payload)
   }
 }

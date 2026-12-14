@@ -16,6 +16,11 @@ export default defineConfig({
         changeOrigin: true,
         secure: false
       },
+      '/healthz': {
+        target: 'https://be-the-empty-room.onrender.com',
+        changeOrigin: true,
+        secure: false
+      },
       '/images/UploadPosts': {
         target: 'https://be-the-empty-room.onrender.com',
         changeOrigin: true,

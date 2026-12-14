@@ -12,10 +12,16 @@ import type { AdminUser, BanActionPayload } from '../../types/admin'
 import { formatDate } from '../../utils/formatters'
 import { useLocaleStore } from '../../stores/locale'
 
-const props = defineProps<{
-  isOpen: boolean
-  user: AdminUser | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    isOpen: boolean
+    user: AdminUser | null
+    isLoading?: boolean
+  }>(),
+  {
+    isLoading: false
+  }
+)
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -25,22 +31,24 @@ const emit = defineEmits<{
 
 const localeStore = useLocaleStore()
 
-// Form State khi Ban
-const selectedReason = ref('')
+type BanReasonKey = 'cheat' | 'fraud' | 'harassment' | 'exploit' | 'self' | 'other'
+
+// Form State khi Ban (dùng key cố định để không vỡ khi đổi ngôn ngữ VI/EN)
+const selectedReasonKey = ref<BanReasonKey>('cheat')
 const customReason = ref('')
 const selectedDuration = ref<'1d' | '3d' | '7d' | '30d' | 'permanent'>('7d')
 const adminNote = ref('')
+const confirmPermanent = ref(false)
+const formError = ref('')
 
-const reasonOptions = computed(() => [
-  localeStore.t('Gian lận phần mềm (Hack / Cheat / Speedhack)', 'Cheating / Third-party software (Hack / Cheat / Speedhack)'),
-  localeStore.t('Gian lận thanh toán / Hoàn tiền trái phép (Dispute Chargeback)', 'Payment fraud / Unauthorized chargeback'),
-  localeStore.t('Sử dụng ngôn từ xúc phạm / Quấy rối người chơi', 'Harassment / Abusive language'),
-  localeStore.t('Lạm dụng lỗi game (Exploit Game Bug)', 'Exploiting game bugs'),
-  localeStore.t('Yêu cầu tự khóa từ chủ tài khoản', 'Self-lock request from account owner'),
-  localeStore.t('Khác (Nhập lý do cụ thể)', 'Other (Specify reason)')
+const reasonOptions = computed<{ key: BanReasonKey; label: string }[]>(() => [
+  { key: 'cheat', label: localeStore.t('Gian lận phần mềm (Hack / Cheat / Speedhack)', 'Cheating / Third-party software (Hack / Cheat / Speedhack)') },
+  { key: 'fraud', label: localeStore.t('Gian lận thanh toán / Hoàn tiền trái phép (Dispute Chargeback)', 'Payment fraud / Unauthorized chargeback') },
+  { key: 'harassment', label: localeStore.t('Sử dụng ngôn từ xúc phạm / Quấy rối người chơi', 'Harassment / Abusive language') },
+  { key: 'exploit', label: localeStore.t('Lạm dụng lỗi game (Exploit Game Bug)', 'Exploiting game bugs') },
+  { key: 'self', label: localeStore.t('Yêu cầu tự khóa từ chủ tài khoản', 'Self-lock request from account owner') },
+  { key: 'other', label: localeStore.t('Khác (Nhập lý do cụ thể)', 'Other (Specify reason)') }
 ])
-
-const otherReasonLabel = computed(() => localeStore.t('Khác (Nhập lý do cụ thể)', 'Other (Specify reason)'))
 
 const durationOptions = computed<{ value: '1d' | '3d' | '7d' | '30d' | 'permanent'; label: string }[]>(() => [
   { value: '1d', label: localeStore.t('1 Ngày (24 giờ)', '1 Day (24h)') },
@@ -53,19 +61,48 @@ const durationOptions = computed<{ value: '1d' | '3d' | '7d' | '30d' | 'permanen
 // Reset form khi mở modal
 watch(() => props.isOpen, (open) => {
   if (open) {
-    selectedReason.value = reasonOptions.value[0]
+    selectedReasonKey.value = 'cheat'
     customReason.value = ''
     selectedDuration.value = '7d'
     adminNote.value = ''
+    confirmPermanent.value = false
+    formError.value = ''
   }
 })
 
-const handleBanSubmit = () => {
-  if (!props.user) return
+watch(selectedDuration, (val) => {
+  if (val !== 'permanent') {
+    confirmPermanent.value = false
+  }
+  formError.value = ''
+})
 
-  const reason = selectedReason.value === otherReasonLabel.value
-    ? (customReason.value.trim() || localeStore.t('Vi phạm điều khoản dịch vụ', 'Violation of Terms of Service'))
-    : selectedReason.value
+const handleBanSubmit = () => {
+  if (!props.user || props.isLoading) return
+  formError.value = ''
+
+  let reason = ''
+  if (selectedReasonKey.value === 'other') {
+    if (!customReason.value.trim()) {
+      formError.value = localeStore.t(
+        'Vui lòng nhập cụ thể lý do khóa tài khoản.',
+        'Please specify the ban reason.'
+      )
+      return
+    }
+    reason = customReason.value.trim()
+  } else {
+    const opt = reasonOptions.value.find(o => o.key === selectedReasonKey.value)
+    reason = opt?.label || localeStore.t('Vi phạm điều khoản dịch vụ', 'Violation of Terms of Service')
+  }
+
+  if (selectedDuration.value === 'permanent' && !confirmPermanent.value) {
+    formError.value = localeStore.t(
+      'Vui lòng tích xác nhận trước khi áp dụng lệnh khóa vĩnh viễn.',
+      'Please check the confirmation box before applying a permanent ban.'
+    )
+    return
+  }
 
   const durationObj = durationOptions.value.find(d => d.value === selectedDuration.value)
 
@@ -79,7 +116,7 @@ const handleBanSubmit = () => {
 }
 
 const handleUnbanSubmit = () => {
-  if (!props.user) return
+  if (!props.user || props.isLoading) return
   emit('confirmUnban', props.user.id)
 }
 </script>
@@ -89,7 +126,7 @@ const handleUnbanSubmit = () => {
   <div
     v-if="isOpen && user"
     class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs select-none"
-    @click.self="emit('close')"
+    @click.self="!isLoading && emit('close')"
   >
     <!-- Modal Container -->
     <div class="bg-[#11141c] border border-[#222732] rounded-xl w-full max-w-lg shadow-2xl overflow-hidden font-sans">
@@ -117,8 +154,10 @@ const handleUnbanSubmit = () => {
         </div>
 
         <button
+          type="button"
+          :disabled="isLoading"
           @click="emit('close')"
-          class="text-slate-400 hover:text-white p-1 rounded hover:bg-[#1f2533] transition"
+          class="text-slate-400 hover:text-white p-1 rounded hover:bg-[#1f2533] transition disabled:opacity-40 cursor-pointer"
         >
           <X class="w-5 h-5" />
         </button>
@@ -148,45 +187,57 @@ const handleUnbanSubmit = () => {
         <!-- Footer Actions Mở Khóa -->
         <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#1f2533]">
           <button
+            type="button"
+            :disabled="isLoading"
             @click="emit('close')"
-            class="px-4 py-2 bg-[#141822] hover:bg-[#1c2230] border border-[#262e40] text-slate-300 text-sm font-medium rounded transition cursor-pointer"
+            class="px-4 py-2 bg-[#141822] hover:bg-[#1c2230] border border-[#262e40] text-slate-300 text-sm font-medium rounded transition cursor-pointer disabled:opacity-50"
           >
             {{ localeStore.t('Hủy Bỏ', 'Cancel') }}
           </button>
           <button
+            type="button"
+            :disabled="isLoading"
             @click="handleUnbanSubmit"
-            class="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-black text-sm font-bold rounded transition cursor-pointer"
+            class="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-black text-sm font-bold rounded transition cursor-pointer disabled:opacity-50"
           >
             <ShieldCheck class="w-4 h-4" />
-            <span>{{ localeStore.t('Xác Nhận Mở Khóa', 'Confirm Unban') }}</span>
+            <span>{{ isLoading ? localeStore.t('Đang xử lý...', 'Processing...') : localeStore.t('Xác Nhận Mở Khóa', 'Confirm Unban') }}</span>
           </button>
         </div>
       </div>
 
       <!-- TRƯỜNG HỢP 2: USER ĐANG HOẠT ĐỘNG -> FORM XÁC LẬP ÁN PHẠT (BAN) -->
       <div v-else class="p-5 space-y-4">
+        <div v-if="formError" class="p-2.5 bg-rose-950/60 border border-rose-500/40 rounded text-xs text-rose-200 flex items-center gap-2">
+          <AlertTriangle class="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{{ formError }}</span>
+        </div>
+
         <!-- 1. Chọn lý do khóa -->
         <div class="space-y-1.5">
           <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
             {{ localeStore.t('Lý do khóa tài khoản', 'Ban Reason') }} <span class="text-rose-400">*</span>
           </label>
           <select
-            v-model="selectedReason"
-            class="w-full bg-[#0c0e14] border border-[#262e40] focus:border-rose-400 rounded-md px-3 py-2 text-sm text-white outline-none cursor-pointer"
+            v-model="selectedReasonKey"
+            :disabled="isLoading"
+            class="w-full bg-[#0c0e14] border border-[#262e40] focus:border-rose-400 rounded-md px-3 py-2 text-sm text-white outline-none cursor-pointer disabled:opacity-50"
           >
-            <option v-for="opt in reasonOptions" :key="opt" :value="opt" class="bg-[#11141c] text-white">
-              {{ opt }}
+            <option v-for="opt in reasonOptions" :key="opt.key" :value="opt.key" class="bg-[#11141c] text-white">
+              {{ opt.label }}
             </option>
           </select>
         </div>
 
         <!-- Nhập lý do tùy chỉnh nếu chọn Khác -->
-        <div v-if="selectedReason === otherReasonLabel" class="space-y-1.5">
+        <div v-if="selectedReasonKey === 'other'" class="space-y-1.5">
           <input
             v-model="customReason"
             type="text"
+            maxlength="200"
+            :disabled="isLoading"
             :placeholder="localeStore.t('Nhập cụ thể lý do khóa tài khoản...', 'Enter specific ban reason...')"
-            class="w-full bg-[#0c0e14] border border-[#262e40] focus:border-rose-400 rounded-md px-3 py-2 text-sm text-white outline-none"
+            class="w-full bg-[#0c0e14] border border-[#262e40] focus:border-rose-400 rounded-md px-3 py-2 text-sm text-white outline-none disabled:opacity-50"
           />
         </div>
 
@@ -201,14 +252,51 @@ const handleUnbanSubmit = () => {
               v-for="dur in durationOptions"
               :key="dur.value"
               type="button"
+              :disabled="isLoading"
               @click="selectedDuration = dur.value"
-              class="p-2 rounded border text-center transition cursor-pointer font-medium"
+              class="p-2 rounded border text-center transition cursor-pointer font-medium disabled:opacity-50"
               :class="selectedDuration === dur.value ? 'bg-rose-500/20 text-rose-300 border-rose-500 font-bold' : 'bg-[#0c0e14] border-[#222732] text-slate-400 hover:text-white'"
             >
               {{ dur.label }}
             </button>
           </div>
         </div>
+
+        <!-- 3. Ghi chú nội bộ (Tùy chọn) -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
+            {{ localeStore.t('Ghi chú nội bộ (Tùy chọn)', 'Internal Admin Note (Optional)') }}
+          </label>
+          <input
+            v-model="adminNote"
+            type="text"
+            maxlength="200"
+            :disabled="isLoading"
+            :placeholder="localeStore.t('Bằng chứng, mã báo cáo hoặc ghi chú xử lý...', 'Evidence, report ID, or moderation note...')"
+            class="w-full bg-[#0c0e14] border border-[#262e40] focus:border-rose-400 rounded-md px-3 py-2 text-xs text-white outline-none disabled:opacity-50"
+          />
+        </div>
+
+        <!-- Xác nhận bổ sung khi chọn Khóa Vĩnh Viễn -->
+        <label
+          v-if="selectedDuration === 'permanent'"
+          class="p-3 bg-rose-950/40 border border-rose-500/40 rounded text-[11px] text-rose-200 flex items-start gap-2 cursor-pointer"
+        >
+          <input
+            v-model="confirmPermanent"
+            type="checkbox"
+            :disabled="isLoading"
+            class="mt-0.5 accent-rose-500"
+          />
+          <span>
+            {{
+              localeStore.t(
+                'CẢNH BÁO KHÓA VĨNH VIỄN: Tôi xác nhận muốn đình chỉ vĩnh viễn tài khoản này và thu hồi toàn bộ phiên đang hoạt động.',
+                'PERMANENT BAN WARNING: I confirm I want to permanently suspend this account and revoke all active sessions.'
+              )
+            }}
+          </span>
+        </label>
 
         <!-- Cảnh báo hậu quả -->
         <div class="p-3 bg-amber-500/10 border border-amber-500/20 rounded text-[11px] text-amber-300 flex items-start gap-2">
@@ -219,17 +307,21 @@ const handleUnbanSubmit = () => {
         <!-- Footer Actions Khóa -->
         <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#1f2533]">
           <button
+            type="button"
+            :disabled="isLoading"
             @click="emit('close')"
-            class="px-4 py-2 bg-[#141822] hover:bg-[#1c2230] border border-[#262e40] text-slate-300 text-sm font-medium rounded transition cursor-pointer"
+            class="px-4 py-2 bg-[#141822] hover:bg-[#1c2230] border border-[#262e40] text-slate-300 text-sm font-medium rounded transition cursor-pointer disabled:opacity-50"
           >
             {{ localeStore.t('Hủy Bỏ', 'Cancel') }}
           </button>
           <button
+            type="button"
+            :disabled="isLoading"
             @click="handleBanSubmit"
-            class="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded transition cursor-pointer"
+            class="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded transition cursor-pointer disabled:opacity-50"
           >
             <Lock class="w-4 h-4" />
-            <span>{{ localeStore.t('Xác Nhận Khóa Tài Khoản', 'Confirm Ban Account') }}</span>
+            <span>{{ isLoading ? localeStore.t('Đang xử lý...', 'Processing...') : localeStore.t('Xác Nhận Khóa Tài Khoản', 'Confirm Ban Account') }}</span>
           </button>
         </div>
       </div>

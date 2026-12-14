@@ -30,10 +30,17 @@ export interface AuthUser {
   token?: string
 }
 
+export interface PublicUserResponse {
+  id: string
+  username: string
+  displayName?: string | null
+}
+
 export interface LoginRequest {
   usernameOrEmail: string
   password: string
   platform?: LoginPlatform
+  deviceId?: string
 }
 
 export interface RegisterRequest {

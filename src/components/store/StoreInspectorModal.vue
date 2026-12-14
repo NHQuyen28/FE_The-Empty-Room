@@ -20,6 +20,7 @@ export interface InspectorData {
   imageUrl?: string
   imageUrls?: string[]
   owned?: boolean
+  version?: number | null
   updatedAt?: string | null
 }
 
@@ -104,6 +105,7 @@ const handleProceedToCheckout = () => {
     rawDescription: current.rawDescription,
     imagePlaceholderText: current.imageNote,
     imageUrl: images.value[0] || current.imageUrl,
+    version: current.version ?? null,
     updatedAt: current.updatedAt || null
   })
 }

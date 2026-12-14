@@ -100,16 +100,21 @@ const displayedRevenue = computed(() => {
       </div>
     </div>
 
-    <!-- Card 4: Đơn Thất Bại (Gồm thất bại & Admin hủy) -->
+    <!-- Card 4: Đơn Thất Bại & Đã Hủy (Hiển thị rõ phân tách) -->
     <div class="bg-[#11141c] border border-[#222732] p-5 rounded-lg relative overflow-hidden flex flex-col justify-between hover:border-red-500/40 transition-colors shadow-lg shadow-black/40">
       <div class="flex items-start justify-between gap-2">
         <div>
           <span class="text-xs uppercase font-mono tracking-wider text-zinc-400 block mb-1">
-            {{ localeStore.t('Đơn Thất Bại', 'Failed Orders') }}
+            {{ localeStore.t('Thất Bại / Đã Hủy', 'Failed / Cancelled') }}
           </span>
           <div class="text-2xl font-bold font-mono text-red-400 tracking-tight">
             {{ (stats.failedOrdersCount ?? 0) + (stats.cancelledOrdersCount ?? 0) }}
-            <span class="text-xs font-normal text-zinc-400 ml-1">{{ localeStore.t('thất bại', 'failed') }}</span>
+            <span class="text-xs font-normal text-zinc-400 ml-1">{{ localeStore.t('đơn', 'orders') }}</span>
+          </div>
+          <div class="text-[10px] font-mono text-zinc-400 mt-1">
+            <span class="text-red-300">{{ stats.failedOrdersCount ?? 0 }} {{ localeStore.t('hết hạn/lỗi', 'failed') }}</span>
+            <span class="mx-1 text-zinc-600">•</span>
+            <span class="text-amber-300">{{ stats.cancelledOrdersCount ?? 0 }} {{ localeStore.t('đã hủy', 'cancelled') }}</span>
           </div>
         </div>
         <div class="p-2.5 rounded-md bg-red-500/10 border border-red-500/20 text-red-400 shrink-0">

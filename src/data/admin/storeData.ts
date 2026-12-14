@@ -14,7 +14,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9405',
     orderCode: 108492041,
-    userId: 'USR-8901',
+    userId: '670000000000000000008901',
     username: 'Root_Administrator',
     userEmail: 'admin@theemptyroom.com',
     itemKey: 'SKIN_PRIME_GOLD',
@@ -32,7 +32,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9404',
     orderCode: 108492040,
-    userId: 'USR-9402',
+    userId: '670000000000000000009402',
     username: 'Survivor_Alex',
     userEmail: 'alex.k@gmail.com',
     itemKey: 'SKIN_INVESTIGATOR_TRENCH',
@@ -50,7 +50,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9403',
     orderCode: 108492039,
-    userId: 'USR-9402',
+    userId: '670000000000000000009402',
     username: 'Survivor_Alex',
     userEmail: 'alex.k@gmail.com',
     itemKey: 'SKIN_URANIA_OPERATOR',
@@ -68,7 +68,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9402',
     orderCode: 108492038,
-    userId: 'USR-9397',
+    userId: '670000000000000000009397',
     username: 'GhostHunter_99',
     userEmail: 'ghost.hunter99@yahoo.com',
     itemKey: 'SKIN_TACTICAL_VEST',
@@ -86,7 +86,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9401',
     orderCode: 108492037,
-    userId: 'USR-9401',
+    userId: '670000000000000000009401',
     username: 'MinhTriet_TER',
     userEmail: 'triet.minh@outlook.com',
     itemKey: 'SKIN_ANOMALY_RUNNER',
@@ -104,7 +104,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9400',
     orderCode: 108492036,
-    userId: 'USR-9395',
+    userId: '670000000000000000009395',
     username: 'BaoAn_Gamer',
     userEmail: 'baoan.pro@gmail.com',
     itemKey: 'SKIN_NIGHT_OPERATOR',
@@ -122,7 +122,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9399',
     orderCode: 108492035,
-    userId: 'USR-9396',
+    userId: '670000000000000000009396',
     username: 'Survivor_Zero',
     userEmail: 'zero.survivor@gmail.com',
     itemKey: 'SKIN_HAZMAT_YELLOW',
@@ -140,7 +140,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9398',
     orderCode: 108492034,
-    userId: 'USR-9398',
+    userId: '670000000000000000009398',
     username: 'HoangLong_Backrooms',
     userEmail: 'long.hoang@gmail.com',
     itemKey: 'SKIN_RETRO_SURVIVOR',
@@ -158,7 +158,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9397',
     orderCode: 108492033,
-    userId: 'USR-9392',
+    userId: '670000000000000000009392',
     username: 'ThanhBinh_FPS',
     userEmail: 'binh.thanh99@gmail.com',
     itemKey: 'SKIN_PRIME_GOLD',
@@ -176,7 +176,7 @@ export const adminOrdersList: AdminOrder[] = [
   {
     id: 'ORD-9396',
     orderCode: 108492032,
-    userId: 'USR-9394',
+    userId: '670000000000000000009394',
     username: 'Kaine_Follower',
     userEmail: 'kaine.backrooms@gmail.com',
     itemKey: 'SKIN_INVESTIGATOR_TRENCH',

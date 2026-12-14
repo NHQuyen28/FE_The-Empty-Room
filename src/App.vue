@@ -12,14 +12,30 @@ import {
 } from 'lucide-vue-next'
 import { useAuthStore } from './stores/auth'
 import { useLocaleStore } from './stores/locale'
+import { usePendingPaymentStore } from './stores/pendingPayment'
 import { formatDate } from './utils/formatters'
 import { isLocalDevMode } from './utils/env'
+import { setStoredAuthUser } from './utils/authStorage'
 import RetroModal from './components/common/RetroModal.vue'
+import FloatingPendingPayment from './components/common/FloatingPendingPayment.vue'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const localeStore = useLocaleStore()
+const pendingPaymentStore = usePendingPaymentStore()
+
+watch(
+  () => [authStore.isAuthenticated, authStore.token] as const,
+  ([authenticated, token]) => {
+    if (authenticated && token && token !== 'demo-localhost-token') {
+      void pendingPaymentStore.fetchActivePendingOrders()
+    } else {
+      pendingPaymentStore.clearPendingState()
+    }
+  },
+  { immediate: true }
+)
 
 watch(() => localeStore.locale, () => {
   updateDocumentTitle(route.meta)
@@ -27,27 +43,74 @@ watch(() => localeStore.locale, () => {
 
 const activeBanModal = ref<any>(null)
 
+const isHandlingForbidden = ref(false)
+
 const onAccountBanned = (e: any) => {
   activeBanModal.value = e.detail
-}
-
-const onUnauthorized = () => {
+  pendingPaymentStore.clearPendingState()
   if (authStore.isAuthenticated) {
     void authStore.logout({ skipApi: true })
   }
-  if (route.meta?.requiresAuth && route.path !== '/login') {
-    void router.push('/login')
+  if (route.path.startsWith('/admin')) {
+    void router.replace({ path: '/login', query: { reason: 'session_revoked' } })
+  }
+}
+
+const onUnauthorized = (e: Event) => {
+  const detail = (e as CustomEvent)?.detail || {}
+  const wasAuthenticated = authStore.isAuthenticated
+  pendingPaymentStore.clearPendingState()
+  if (wasAuthenticated) {
+    void authStore.logout({ skipApi: true })
+  }
+  const isProtected = Boolean(route.meta?.requiresAuth || route.meta?.isAdmin)
+  if ((wasAuthenticated || isProtected) && route.path !== '/login') {
+    const isSessionRevoked = detail?.errorCode === 'SESSION_REVOKED'
+    void router.push({
+      path: '/login',
+      query: isSessionRevoked ? { reason: 'session_revoked' } : undefined
+    })
+  }
+}
+
+const onForbidden = async () => {
+  if (!route.path.startsWith('/admin') || isHandlingForbidden.value) return
+  isHandlingForbidden.value = true
+  try {
+    // Đồng bộ lại role mới nhất từ server để tránh vòng lặp Back -> /admin/* -> 403
+    if (authStore.isAuthenticated) {
+      await authStore.fetchProfile().catch(() => null)
+      if (authStore.user && authStore.user.role?.toLowerCase() === 'admin') {
+        authStore.user = { ...authStore.user, role: 'user' }
+        setStoredAuthUser(authStore.user)
+      }
+    }
+    await router.replace({ path: '/profile', query: { accessDenied: 'admin_only' } })
+  } finally {
+    isHandlingForbidden.value = false
+  }
+}
+
+const onSessionSyncedLogout = () => {
+  pendingPaymentStore.clearPendingState()
+  const isProtected = Boolean(route.meta?.requiresAuth || route.meta?.isAdmin)
+  if (isProtected && route.path !== '/login') {
+    void router.replace('/login')
   }
 }
 
 onMounted(() => {
   window.addEventListener('ter:account-banned', onAccountBanned)
   window.addEventListener('ter:unauthorized', onUnauthorized)
+  window.addEventListener('ter:forbidden', onForbidden)
+  window.addEventListener('ter:session-synced-logout', onSessionSyncedLogout)
 })
 
 onUnmounted(() => {
   window.removeEventListener('ter:account-banned', onAccountBanned)
   window.removeEventListener('ter:unauthorized', onUnauthorized)
+  window.removeEventListener('ter:forbidden', onForbidden)
+  window.removeEventListener('ter:session-synced-logout', onSessionSyncedLogout)
 })
 
 // Kiểm tra trang Admin: Nếu là admin route, tắt sạch FX (CRT, scanlines, vhs-noise) và ẩn header/footer portal
@@ -155,6 +218,9 @@ const showLocalAdminShortcut = computed(() => isLocalDevMode())
       </p>
     </footer>
 
+    <!-- Thông báo nổi đơn hàng đang chờ thanh toán (Public Portal) -->
+    <FloatingPendingPayment v-if="!isAdminRoute" />
+
     <!-- Modal Thông Báo Tài Khoản Bị Đình Chỉ (BANNED 403) -->
     <RetroModal
       :is-open="!!activeBanModal"
@@ -167,23 +233,27 @@ const showLocalAdminShortcut = computed(() => isLocalDevMode())
         <div class="p-3 bg-red-950/60 border border-red-500/80 rounded space-y-2 text-red-200">
           <div class="flex items-center gap-2 font-bold text-red-400 uppercase">
             <ShieldAlert class="w-4 h-4 shrink-0" />
-            <span>LỆNH ĐÌNH CHỈ AN NINH MỨC ĐỘ 4</span>
+            <span>{{ localeStore.t('LỆNH ĐÌNH CHỈ AN NINH MỨC ĐỘ 4', 'LEVEL 4 SECURITY SUSPENSION') }}</span>
           </div>
           <div class="space-y-1 text-[11px]">
-            <div><strong>Lý do kỷ luật:</strong> {{ activeBanModal.reason }}</div>
-            <div><strong>Thời hạn hiệu lực:</strong> {{ activeBanModal.durationText || 'Vĩnh viễn' }}</div>
-            <div v-if="activeBanModal.bannedAt"><strong>Thời điểm thi hành:</strong> {{ formatDate(activeBanModal.bannedAt, '') }}</div>
-            <div v-if="activeBanModal.note"><strong>Ghi chú từ Admin:</strong> {{ activeBanModal.note }}</div>
+            <div><strong>{{ localeStore.t('Lý do kỷ luật:', 'Reason:') }}</strong> {{ activeBanModal.reason }}</div>
+            <div><strong>{{ localeStore.t('Thời hạn hiệu lực:', 'Duration:') }}</strong> {{ activeBanModal.durationText || localeStore.t('Vĩnh viễn', 'Permanent') }}</div>
+            <div v-if="activeBanModal.bannedAt"><strong>{{ localeStore.t('Thời điểm thi hành:', 'Issued at:') }}</strong> {{ formatDate(activeBanModal.bannedAt, '') }}</div>
+            <div v-if="activeBanModal.bannedUntil"><strong>{{ localeStore.t('Hết hạn vào:', 'Expires at:') }}</strong> {{ formatDate(activeBanModal.bannedUntil, '') }}</div>
+            <div v-if="activeBanModal.note"><strong>{{ localeStore.t('Ghi chú từ Admin:', 'Admin note:') }}</strong> {{ activeBanModal.note }}</div>
           </div>
         </div>
         <p class="text-[10px] text-gray-400 italic">
-          *Mọi thắc mắc hoặc khiếu nại liên quan đến quyết định này, vui lòng liên hệ Bộ phận An ninh qua email hỗ trợ của The Empty Room.
+          {{ localeStore.t(
+            '*Mọi thắc mắc hoặc khiếu nại liên quan đến quyết định này, vui lòng liên hệ Bộ phận An ninh qua email hỗ trợ của The Empty Room.',
+            '*For questions or appeals regarding this suspension, please contact The Empty Room support team.'
+          ) }}
         </p>
         <button
           @click="activeBanModal = null"
           class="w-full py-2 bg-red-900 hover:bg-red-800 text-white font-bold uppercase tracking-wider transition cursor-pointer"
         >
-          XÁC NHẬN & ĐÓNG CỬA SỔ
+          {{ localeStore.t('XÁC NHẬN & ĐÓNG CỬA SỔ', 'ACKNOWLEDGE & CLOSE') }}
         </button>
       </div>
     </RetroModal>

@@ -4,7 +4,6 @@ import type {
   AdminDashboardKpis,
   AdminUser,
   AdminOrder,
-  AdminStoreItem,
   AdminNewsPost,
   RecentActivity,
   StoreStatsSummary
@@ -14,7 +13,6 @@ import { isLocalhost } from '../utils/env'
 import {
   sampleAdminUsers,
   sampleAdminOrders,
-  sampleAdminStoreItems,
   sampleAdminNews,
   buildSampleDashboardData
 } from '../data/samples'
@@ -70,7 +68,18 @@ export const useAdminStore = defineStore('admin', () => {
   // 2. Users State
   const users = ref<AdminUser[]>([])
   const userPaging = ref({ page: 1, limit: 10, totalItems: 0, totalPages: 0 })
-  const currentUserDetail = ref<{ user: AdminUser; orders: AdminOrder[]; ownedSkins: AdminStoreItem[] } | null>(null)
+  const currentUserDetail = ref<{ user: AdminUser; orders: AdminOrder[] } | null>(null)
+  const pendingReconciliationCount = ref(0)
+
+  const fetchPendingReconciliationCount = async () => {
+    try {
+      const res = await adminService.getReconciliations({ needsManualReview: true, page: 1, limit: 1 })
+      pendingReconciliationCount.value = Number(res.data?.pendingReviewCount ?? 0)
+    } catch {
+      // Giữ nguyên số đếm cũ nếu lỗi mạng
+    }
+    return pendingReconciliationCount.value
+  }
 
   const getLocalUsersFallback = (params: { status?: string; search?: string } = {}) => {
     let list = [...sampleAdminUsers]
@@ -134,8 +143,7 @@ export const useAdminStore = defineStore('admin', () => {
         const user = sampleAdminUsers.find(u => u.id === id) || sampleAdminUsers[0]
         if (user) {
           const orders = sampleAdminOrders.filter(o => o.userId === user.id)
-          const ownedSkins = sampleAdminStoreItems.filter(s => user.ownedItemKeys?.includes(s.itemKey))
-          currentUserDetail.value = { user, orders, ownedSkins }
+          currentUserDetail.value = { user, orders }
           return currentUserDetail.value
         }
       }
@@ -204,8 +212,8 @@ export const useAdminStore = defineStore('admin', () => {
     }
   }
 
-  const cancelOrder = async (orderId: string) => {
-    const res = await adminService.cancelStoreOrder(orderId)
+  const cancelOrder = async (orderId: string, note?: string) => {
+    const res = await adminService.cancelStoreOrder(orderId, note)
     const order = orders.value.find(o => o.id === orderId)
     if (order) {
       order.paymentStatus = 'cancel'
@@ -221,7 +229,7 @@ export const useAdminStore = defineStore('admin', () => {
     isLoading.value = true
     try {
       const res = await adminService.getAdminNews()
-      adminNewsList.value = res.data || []
+      adminNewsList.value = res.data?.items || []
       if (isLocalhost() && adminNewsList.value.length === 0) {
         adminNewsList.value = [...sampleAdminNews]
       }
@@ -261,6 +269,13 @@ export const useAdminStore = defineStore('admin', () => {
     return res.data
   }
 
+  const fetchChartData = async (days: number) => {
+    const res = await adminService.getDashboardCharts(days)
+    const daily = res.data?.dailyData || []
+    chartData30d.value = daily
+    return daily
+  }
+
   return {
     isLoading,
     error,
@@ -269,6 +284,7 @@ export const useAdminStore = defineStore('admin', () => {
     chartData30d,
     recentActivities,
     fetchDashboardData,
+    fetchChartData,
     users,
     userPaging,
     currentUserDetail,
@@ -286,6 +302,8 @@ export const useAdminStore = defineStore('admin', () => {
     fetchAdminNews,
     pinNews,
     updateNewsStatus,
-    deleteNews
+    deleteNews,
+    pendingReconciliationCount,
+    fetchPendingReconciliationCount
   }
 })

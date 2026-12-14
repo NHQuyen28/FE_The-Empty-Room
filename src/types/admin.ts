@@ -101,6 +101,8 @@ export interface AdminUser {
   bio?: string
   role: UserRole
   status: UserStatus
+  isWebOnline?: boolean
+  isGameOnline?: boolean
   totalSpent: number
   orderCount: number
   ownedItemKeys: string[]
@@ -172,10 +174,14 @@ export interface AdminStoreItem {
   imageUrl?: string
   imageUrls?: string[]
   imagePlaceholderText?: string
-  features: string[]
+  features?: string[]
   status: 'active' | 'hidden'
+  sortOrder?: number
+  version?: number
   salesCount: number
   revenue: number
+  createdAt?: string
+  updatedAt?: string | null
 }
 
 export interface AdminBundleItem {
@@ -199,6 +205,9 @@ export interface AdminBundleItem {
 
 export interface StoreStatsSummary {
   totalRevenue: number
+  totalOrders?: number
+  activeSkinsCount?: number
+  totalSkinsCount?: number
   revenue7d?: number
   revenue30d?: number
   successOrdersCount: number
@@ -220,6 +229,7 @@ export interface StoreItemPayload {
   imageUrls?: string[]
   imagePlaceholderText: string
   status: 'active' | 'hidden'
+  sortOrder?: number
 }
 
 // =========================================================================
@@ -263,5 +273,79 @@ export interface NewsStatsSummary {
   draftCount: number
   pinnedCount: number
   totalViews: number
+}
+
+// =========================================================================
+// Types Đối Soát Late-PAID Reconciliations & Admin Audit Logs & System Health
+// =========================================================================
+
+export type ReconciliationResolutionType = 'GRANT_SKIN' | 'REFUNDED'
+
+export interface PaymentReconciliation {
+  id: string
+  orderCode: number
+  userId: string
+  itemKey: string
+  amount: number
+  rawStatus: string
+  webhookPayloadSummary: string
+  needsManualReview: boolean
+  resolutionType?: ReconciliationResolutionType | string | null
+  resolutionNote?: string | null
+  resolvedByAdminId?: string | null
+  resolvedByAdminUsername?: string | null
+  resolvedAt?: string | null
+  createdAt: string
+}
+
+export interface AdminReconciliationsListResponse {
+  items: PaymentReconciliation[]
+  page: number
+  limit: number
+  totalItems: number
+  totalPages: number
+  pendingReviewCount: number
+}
+
+export interface ResolveReconciliationRequest {
+  resolutionType: ReconciliationResolutionType
+  note: string
+}
+
+export interface AdminAuditLog {
+  id: string
+  adminId: string
+  adminUsername?: string | null
+  action: string
+  targetUserId: string
+  targetUsername?: string | null
+  reason?: string | null
+  duration?: string | null
+  bannedUntil?: string | null
+  details?: string | null
+  createdAt: string
+}
+
+export interface HealthCheckResponse {
+  status: string
+  database?: string
+  timestamp: string
+}
+
+export interface PangeaChatTurn {
+  role: 'user' | 'model' | string
+  content: string
+}
+
+export interface PangeaChatRequest {
+  userMessage: string
+  history?: PangeaChatTurn[]
+  temperature?: number
+  maxOutputTokens?: number
+}
+
+export interface PangeaChatResponse {
+  reply: string
+  modelUsed: string
 }
 

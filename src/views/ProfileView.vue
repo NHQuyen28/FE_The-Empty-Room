@@ -8,6 +8,8 @@ import { sampleProfileUser } from '../data/samples'
 import TerminalAlert from '../components/common/TerminalAlert.vue'
 import ProfileOverview from '../components/profile/ProfileOverview.vue'
 import ProfileInventory from '../components/profile/ProfileInventory.vue'
+import ProfileTicketCard from '../components/profile/ProfileTicketCard.vue'
+import ProfilePaymentHistory from '../components/profile/ProfilePaymentHistory.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -36,6 +38,12 @@ const handleLogout = async () => {
   await authStore.logout()
   router.push('/login')
 }
+
+const handleTicketRedeemed = async () => {
+  if (authStore.isAuthenticated) {
+    await authStore.fetchProfile().catch(() => null)
+  }
+}
 </script>
 
 <template>
@@ -58,6 +66,12 @@ const handleLogout = async () => {
       <!-- 2. Danh Mục Toàn Bộ Vật Phẩm Đã Mua (Full Inventory List Với Hình Ảnh Demo Sắc Nét) -->
       <div class="bg-backrooms-dark/60">
         <ProfileInventory :owned-keys="currentUser!.ownedItemKeys" />
+
+        <!-- 3. Mã Quà Tặng & Đổi Trang Phục (Reward Ticket) -->
+        <ProfileTicketCard @redeemed="handleTicketRedeemed" />
+
+        <!-- 4. Lịch Sử Giao Dịch & Nạp Tiền (GET /api/payments/me) -->
+        <ProfilePaymentHistory />
       </div>
     </div>
   </div>

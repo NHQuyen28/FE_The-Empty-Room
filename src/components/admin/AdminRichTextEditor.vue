@@ -24,6 +24,8 @@ import {
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
 import { getApiBaseUrl } from '../../utils/env'
+import { validateUploadImageFile, getApiErrorMessage } from '../../utils/apiErrors'
+import { escapeHtmlAttr, isSafeUrl, sanitizeHtml } from '../../utils/sanitizeHtml'
 
 const props = defineProps<{
   modelValue: string
@@ -79,12 +81,9 @@ const handleDrop = (e: DragEvent) => {
 }
 
 const processImageFile = async (file: File) => {
-  if (!file.type.startsWith('image/')) {
-    imageError.value = 'Vui lòng chọn tệp định dạng hình ảnh (PNG, JPG, WEBP).'
-    return
-  }
-  if (file.size > 10 * 1024 * 1024) {
-    imageError.value = 'Kích thước ảnh tối đa là 10MB.'
+  const validationErr = validateUploadImageFile(file, localeStore.locale)
+  if (validationErr) {
+    imageError.value = validationErr
     return
   }
 
@@ -102,18 +101,16 @@ const processImageFile = async (file: File) => {
       imageError.value = ''
       return
     }
+    imageError.value = localeStore.t('Máy chủ không trả về đường dẫn hình ảnh.', 'Server did not return an image URL.')
   } catch (err) {
-    console.warn('Upload ảnh lên server thất bại, fallback sang base64 local:', err)
+    console.error('Upload ảnh lên server thất bại:', err)
+    imageError.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể tải ảnh lên máy chủ. Vui lòng kiểm tra định dạng (PNG/JPG/WEBP) và kích thước <= 10MB.',
+      'Failed to upload image. Please check format (PNG/JPG/WEBP) and size <= 10MB.'
+    )
   }
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      imageUrl.value = event.target.result as string
-      imageError.value = ''
-    }
-  }
-  reader.readAsDataURL(file)
 }
 
 const triggerFileInput = () => {
@@ -136,24 +133,25 @@ const insertText = (prefix: string, suffix = '') => {
   const text = textarea.value
   const selected = text.substring(start, end)
 
-  const replacement = prefix + (selected || 'nội dung') + suffix
+  const placeholder = localeStore.t('nội dung', 'content')
+  const replacement = prefix + (selected || placeholder) + suffix
   const newValue = text.substring(0, start) + replacement + text.substring(end)
 
   emit('update:modelValue', newValue)
 
   setTimeout(() => {
     textarea.focus()
-    textarea.setSelectionRange(start + prefix.length, start + prefix.length + (selected ? selected.length : 7))
+    textarea.setSelectionRange(start + prefix.length, start + prefix.length + (selected ? selected.length : placeholder.length))
   }, 50)
 }
 
 const handleInsertImage = () => {
   if (!imageUrl.value.trim()) {
-    imageError.value = 'Vui lòng nhập đường dẫn hình ảnh (URL).'
+    imageError.value = localeStore.t('Vui lòng tải lên hình ảnh trước khi chèn.', 'Please upload an image before inserting.')
     return
   }
 
-  const caption = imageCaption.value.trim() || 'Hình ảnh minh họa'
+  const caption = imageCaption.value.trim() || localeStore.t('Hình ảnh minh họa', 'Illustration image')
   const markdownImage = `\n\n![${caption}](${imageUrl.value.trim()})\n\n`
 
   const textarea = textareaRef.value
@@ -175,16 +173,23 @@ const renderedHtml = computed(() => {
 
   let text = props.modelValue
 
-  // Encode HTML cơ bản
+  // Encode HTML cơ bản (bao gồm dấu nháy kép/đơn để chống attribute injection)
   text = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 
-  // Hình ảnh: ![caption](url)
-  text = text.replace(/!\[(.*?)\]\((.*?)\)/g, (_match, caption, url) => {
+  // Hình ảnh: ![caption](url) — chỉ cho phép URL an toàn (http/https/relative)
+  text = text.replace(/!\[(.*?)\]\((.*?)\)/g, (_match, caption, rawUrl) => {
+    const cleanUrl = String(rawUrl || '').replace(/&quot;|&#39;/g, '').trim()
+    if (!isSafeUrl(cleanUrl)) {
+      return `<span class="text-xs font-mono text-rose-400">[${localeStore.t('URL hình ảnh không hợp lệ', 'Invalid image URL')}]</span>`
+    }
+    const safeSrc = escapeHtmlAttr(cleanUrl)
     return `<figure class="my-5 p-2.5 bg-[#0c0e14] border border-[#222732] rounded-lg overflow-hidden group">
-      <img src="${url}" alt="${caption}" class="w-full max-h-[380px] object-cover rounded border border-[#1b202c]" />
+      <img src="${safeSrc}" alt="${caption}" class="w-full max-h-[380px] object-cover rounded border border-[#1b202c]" />
       <figcaption class="text-center text-xs text-amber-400 font-mono mt-2 tracking-wide flex items-center justify-center gap-1.5">
         <span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>
         <span>${caption}</span>
@@ -223,7 +228,7 @@ const renderedHtml = computed(() => {
   text = text.replace(/\n/g, '<br />')
   text = '<p class="mb-3 text-zinc-300 leading-relaxed text-sm break-words">' + text + '</p>'
 
-  return text
+  return sanitizeHtml(text)
 })
 </script>
 
@@ -237,7 +242,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('**', '**')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="In đậm (Bold)"
+          :title="localeStore.t('In đậm (Bold)', 'Bold')"
         >
           <Bold class="w-4 h-4" />
         </button>
@@ -246,7 +251,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('*', '*')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="In nghiêng (Italic)"
+          :title="localeStore.t('In nghiêng (Italic)', 'Italic')"
         >
           <Italic class="w-4 h-4" />
         </button>
@@ -257,7 +262,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('# ')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Tiêu đề H1"
+          :title="localeStore.t('Tiêu đề H1', 'Heading 1')"
         >
           <Heading1 class="w-4 h-4" />
         </button>
@@ -266,7 +271,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('## ')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Tiêu đề H2"
+          :title="localeStore.t('Tiêu đề H2', 'Heading 2')"
         >
           <Heading2 class="w-4 h-4" />
         </button>
@@ -275,7 +280,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('### ')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Tiêu đề H3"
+          :title="localeStore.t('Tiêu đề H3', 'Heading 3')"
         >
           <Heading3 class="w-4 h-4" />
         </button>
@@ -286,7 +291,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('- ')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Danh sách gạch đầu dòng"
+          :title="localeStore.t('Danh sách gạch đầu dòng', 'Bulleted list')"
         >
           <List class="w-4 h-4" />
         </button>
@@ -295,7 +300,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('1. ')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Danh sách đánh số"
+          :title="localeStore.t('Danh sách đánh số', 'Numbered list')"
         >
           <ListOrdered class="w-4 h-4" />
         </button>
@@ -304,7 +309,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('> ')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Trích dẫn (Quote)"
+          :title="localeStore.t('Trích dẫn (Quote)', 'Blockquote')"
         >
           <Quote class="w-4 h-4" />
         </button>
@@ -313,7 +318,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('[CẢNH BÁO: ', ']')"
           class="p-1.5 rounded hover:bg-[#202736] text-red-400 hover:text-red-300 transition"
-          title="Khối cảnh báo nguy hiểm SCP"
+          :title="localeStore.t('Khối cảnh báo nguy hiểm SCP', 'SCP Warning callout')"
         >
           <AlertTriangle class="w-4 h-4" />
         </button>
@@ -322,7 +327,7 @@ const renderedHtml = computed(() => {
           type="button"
           @click="insertText('`', '`')"
           class="p-1.5 rounded hover:bg-[#202736] text-zinc-400 hover:text-white transition"
-          title="Mã code inline"
+          :title="localeStore.t('Mã code inline', 'Inline code')"
         >
           <Code class="w-4 h-4" />
         </button>
@@ -439,7 +444,7 @@ const renderedHtml = computed(() => {
         <input
           ref="fileInputRef"
           type="file"
-          accept="image/*"
+          accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
           class="hidden"
           @change="handleFileChange"
         />
@@ -501,7 +506,7 @@ const renderedHtml = computed(() => {
               {{ localeStore.t('Bấm để chọn file ảnh hoặc kéo thả vào đây', 'Click to select image or drag & drop here') }}
             </span>
             <span class="text-[10px] text-zinc-500 font-mono block">
-              {{ localeStore.t('Hỗ trợ PNG, JPG, WEBP, GIF (Tối đa 5MB)', 'Supports PNG, JPG, WEBP, GIF (Max 5MB)') }}
+              {{ localeStore.t('Hỗ trợ PNG, JPG, WEBP (Tối đa 10MB)', 'Supports PNG, JPG, WEBP (Max 10MB)') }}
             </span>
           </div>
         </div>

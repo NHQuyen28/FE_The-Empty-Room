@@ -20,7 +20,7 @@ export const sampleAdminNews = adminNewsList
 export const sampleRecentActivities = recentActivities
 
 export const sampleProfileUser: AuthUser = {
-  id: 'USR-LOCAL-01',
+  id: '670000000000000000000001',
   username: 'Survivor_Alex',
   displayName: 'Alex K.',
   email: 'alex.k@theemptyroom.local',

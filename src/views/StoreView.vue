@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Sparkles, Shield, Eye, CreditCard, ShoppingBag, RefreshCw } from 'lucide-vue-next'
 import DataLoading from '../components/common/DataLoading.vue'
@@ -7,15 +7,20 @@ import StoreCatalogSection from '../components/store/StoreCatalogSection.vue'
 import StoreInspectorModal, { type InspectorData } from '../components/store/StoreInspectorModal.vue'
 import StoreConfirmModal from '../components/store/StoreConfirmModal.vue'
 import StorePayOSModal from '../components/store/StorePayOSModal.vue'
+import RedeemTicketModal from '../components/store/RedeemTicketModal.vue'
 
-import type { StoreItem, CheckoutPayload, PaymentResponse, PaymentStatus } from '../types/store'
+import type { StoreItem, CheckoutPayload, PaymentResponse, PaymentStatus, PendingPaymentConflictData } from '../types/store'
+import type { MyTicketKeyResponse } from '../types/ticket'
 import { useAuthStore } from '../stores/auth'
 import { useStoreStore } from '../stores/store'
 import { useLocaleStore } from '../stores/locale'
+import { usePendingPaymentStore } from '../stores/pendingPayment'
+import { ticketService } from '../services/ticketService'
 import { localizeStoreItem } from '../data/samples/translations'
 import { formatVND } from '../utils/formatters'
 import { PAYMENT_EXPIRY_FALLBACK_MS, normalizePaymentStatus } from '../utils/paymentStatus'
 import { getSkinDefaultImage, handleSkinImageError } from '../utils/skinImages'
+import { API_ERROR_CODES, getApiErrorMessage, getErrorCode } from '../utils/apiErrors'
 import TerminalAlert from '../components/common/TerminalAlert.vue'
 
 const router = useRouter()
@@ -23,6 +28,7 @@ const route = useRoute()
 const authStore = useAuthStore()
 const storeStore = useStoreStore()
 const localeStore = useLocaleStore()
+const pendingPaymentStore = usePendingPaymentStore()
 
 // Dữ liệu Store từ Backend API hoặc dữ liệu mẫu Localhost (dịch theo VN/EN)
 const catalogItems = ref<StoreItem[]>([])
@@ -33,6 +39,35 @@ const isLoadingSkins = ref(true)
 const storeError = ref('')
 const paymentError = ref('')
 const paymentNeedsRefresh = ref(false)
+
+// Reward Ticket State
+const myTicketKey = ref<MyTicketKeyResponse | null>(null)
+const isRedeemModalOpen = ref(false)
+
+const loadMyTicketKey = async () => {
+  if (!authStore.isAuthenticated) {
+    myTicketKey.value = null
+    return
+  }
+  try {
+    const res = await ticketService.getMyKey()
+    myTicketKey.value = res.data || null
+  } catch {
+    myTicketKey.value = null
+  }
+}
+
+const handleOpenRedeemModal = () => {
+  if (!authStore.isAuthenticated) {
+    router.push({ path: '/login', query: { redirect: '/store' } })
+    return
+  }
+  isRedeemModalOpen.value = true
+}
+
+const handleTicketRedeemed = async () => {
+  await Promise.all([loadSkins(), loadMyTicketKey()])
+}
 
 // Trang phục tâm điểm nổi bật: luôn lấy trang phục mới nhất
 const getItemCreatedTimestamp = (item: StoreItem): number => {
@@ -211,13 +246,13 @@ const handlePayOSReturnQuery = async (rawQuery: Record<string, unknown>) => {
       paymentNote.value = order.note || ''
       isPaymentModalOpen.value = true
     } else if (isCancelledCallback) {
-      // Người dùng bấm hủy trên PayOS nhưng webhook chưa kịp cập nhật -> chuyển sang failed, tránh kẹt pending
-      paymentStatus.value = 'failed'
+      // BE GET /api/payments/cancel không mutate DB ngay -> giữ pending để polling phản ánh đúng trạng thái thực từ BE
+      paymentStatus.value = 'pending'
       paymentNote.value =
         order.note ||
         localeStore.t(
-          'Giao dịch đã bị hủy trên cổng thanh toán PayOS.',
-          'Payment transaction was cancelled on PayOS.'
+          'Bạn vừa quay lại từ cổng thanh toán PayOS. Đang đồng bộ trạng thái đơn hàng thực tế...',
+          'Returned from PayOS payment gateway. Syncing live order status from server...'
         )
       isPaymentModalOpen.value = true
     } else {
@@ -237,7 +272,7 @@ const handlePayOSReturnQuery = async (rawQuery: Record<string, unknown>) => {
 
 onMounted(async () => {
   const initialQuery = { ...route.query }
-  await loadSkins()
+  await Promise.all([loadSkins(), loadMyTicketKey()])
   await handlePayOSReturnQuery(initialQuery)
 })
 
@@ -265,6 +300,7 @@ const activeInspector = computed<InspectorData | null>(() => {
     imageUrl: getSkinDefaultImage(item),
     imageUrls: item.imageUrls,
     owned: isSkinOwned(item.itemKey),
+    version: rawItem?.version ?? item.version ?? null,
     updatedAt: rawItem?.updatedAt || rawItem?.createdAt || item.updatedAt || item.createdAt || null
   }
 })
@@ -292,6 +328,7 @@ const enrichCheckoutPayload = (payload: CheckoutPayload): CheckoutPayload => {
     ...payload,
     rawName: payload.rawName || rawMatch?.name || payload.name,
     rawDescription: payload.rawDescription ?? rawMatch?.description ?? payload.description,
+    version: payload.version ?? rawMatch?.version ?? null,
     updatedAt: payload.updatedAt ?? rawMatch?.updatedAt ?? rawMatch?.createdAt ?? null
   }
 }
@@ -342,10 +379,11 @@ const verifySkinBeforeCheckout = async (
     'Skin information or availability has changed. Please reload the store before proceeding with payment.'
   )
 
-  // 1. Ưu tiên gọi API chuyên dụng POST /api/store/skins/{itemKey}/verify (khi BE đã triển khai)
+  // 1. Ưu tiên gọi API chuyên dụng POST /api/store/skins/{itemKey}/verify (kèm OCC expectedVersion)
   try {
     const verifyRes = await storeStore.verifySkinForCheckout(payload.itemKey, {
       expectedPrice: payload.price,
+      expectedVersion: payload.version ?? null,
       expectedUpdatedAt: payload.updatedAt ?? null
     })
     if (verifyRes && verifyRes.canPurchase === false) {
@@ -484,6 +522,7 @@ const handleConfirmOrder = async (payload: CheckoutPayload, options: { fromRetry
     const res = await storeStore.createPayOSLink({
       itemKey: enriched.itemKey,
       amount: enriched.price,
+      expectedVersion: enriched.version ?? null,
       expectedUpdatedAt: enriched.updatedAt ?? null
     })
 
@@ -502,16 +541,90 @@ const handleConfirmOrder = async (payload: CheckoutPayload, options: { fromRetry
     paymentNote.value = res.note || null
     paymentStatus.value = 'pending'
     isPaymentModalOpen.value = true
+    pendingPaymentStore.registerPendingOrder({
+      orderCode: res.orderCode,
+      itemKey: enriched.itemKey,
+      itemName: enriched.name,
+      amount: res.amount || enriched.price,
+      checkoutUrl: res.checkoutUrl,
+      qrCode: res.qrCode || '',
+      bin: res.bin || '',
+      accountNumber: res.accountNumber || '',
+      accountName: res.accountName || '',
+      description: res.description || '',
+      status: 'pending',
+      createdAt: res.createdAt || new Date().toISOString(),
+      expiryTime: checkoutExpiryTime.value,
+      note: res.note || null
+    })
   } catch (err: any) {
     console.error('Không thể tạo mã VietQR PayOS:', err)
     const status = err?.status ?? err?.response?.status
+    const errCode = getErrorCode(err)
+
+    // Xử lý mượt 409 PAYMENT_PENDING_EXISTS: tự động mở lại đơn hàng pending đang tồn tại
+    if (errCode === API_ERROR_CODES.PAYMENT_PENDING_EXISTS && err?.data?.orderCode) {
+      const pendingConflict = err.data as PendingPaymentConflictData
+      let existingOrder: PaymentResponse | null = null
+      try {
+        existingOrder = await storeStore.checkOrderStatus(pendingConflict.orderCode)
+      } catch {
+        existingOrder = null
+      }
+
+      isConfirmModalOpen.value = false
+      pendingItem.value = null
+      checkoutItem.value = enriched
+      checkoutOrderCode.value = existingOrder?.orderCode || pendingConflict.orderCode
+      checkoutUrl.value = existingOrder?.checkoutUrl || pendingConflict.checkoutUrl || ''
+      checkoutQrCode.value = existingOrder?.qrCode || ''
+      checkoutBin.value = existingOrder?.bin || ''
+      checkoutAccountNumber.value = existingOrder?.accountNumber || ''
+      checkoutAccountName.value = existingOrder?.accountName || ''
+      checkoutDescription.value = existingOrder?.description || ''
+      checkoutExpiryTime.value =
+        existingOrder?.expiryTime ||
+        pendingConflict.expiryTime ||
+        new Date(Date.now() + PAYMENT_EXPIRY_FALLBACK_MS).toISOString()
+      paymentNote.value =
+        existingOrder?.note ||
+        localeStore.t(
+          'Bạn đã có một đơn thanh toán đang chờ cho trang phục này. Vui lòng tiếp tục quét mã bên dưới.',
+          'You already have an active pending order for this skin. Please continue using the QR code below.'
+        )
+      paymentStatus.value = existingOrder ? normalizePaymentStatus(existingOrder.status) : 'pending'
+      isPaymentModalOpen.value = true
+      if (paymentStatus.value === 'pending') {
+        pendingPaymentStore.registerPendingOrder({
+          orderCode: checkoutOrderCode.value,
+          itemKey: enriched.itemKey,
+          itemName: enriched.name,
+          amount: existingOrder?.amount || enriched.price,
+          checkoutUrl: checkoutUrl.value,
+          qrCode: checkoutQrCode.value,
+          bin: checkoutBin.value,
+          accountNumber: checkoutAccountNumber.value,
+          accountName: checkoutAccountName.value,
+          description: checkoutDescription.value,
+          status: 'pending',
+          createdAt: existingOrder?.createdAt || new Date().toISOString(),
+          expiryTime: checkoutExpiryTime.value,
+          note: existingOrder?.note || null
+        })
+      }
+      if (paymentStatus.value === 'success') {
+        handlePaymentSuccess()
+      }
+      return
+    }
+
     const isConflict = status === 409
-    const errMsg =
-      err?.message ||
-      localeStore.t(
-        'Không thể kết nối cổng thanh toán PayOS. Vui lòng kiểm tra lại cấu hình hệ thống.',
-        'Unable to connect to PayOS payment gateway. Please try again later.'
-      )
+    const errMsg = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể kết nối cổng thanh toán PayOS. Vui lòng kiểm tra lại cấu hình hệ thống.',
+      'Unable to connect to PayOS payment gateway. Please try again later.'
+    )
 
     if (options.fromRetry) {
       isPaymentModalOpen.value = false
@@ -527,15 +640,23 @@ const handleConfirmOrder = async (payload: CheckoutPayload, options: { fromRetry
 }
 
 const closePaymentModal = () => {
+  const closedWhilePending = paymentStatus.value === 'pending' && checkoutOrderCode.value > 0
   isPaymentModalOpen.value = false
   checkoutItem.value = null
   checkoutExpiryTime.value = null
   paymentNote.value = null
+  if (closedWhilePending) {
+    pendingPaymentStore.setMinimized(false)
+    void pendingPaymentStore.fetchActivePendingOrders()
+  }
 }
 
-const handlePaymentSuccess = () => {
+const handlePaymentSuccess = (order?: PaymentResponse) => {
   paymentStatus.value = 'success'
   paymentNote.value = null
+  if (checkoutOrderCode.value) {
+    pendingPaymentStore.markOrderTerminal(checkoutOrderCode.value, 'success', order)
+  }
   if (checkoutItem.value) {
     const key = checkoutItem.value.itemKey
     const normalized = key.trim().toLowerCase()
@@ -551,12 +672,34 @@ const handlePaymentSuccess = () => {
 const handlePaymentFailed = (order?: PaymentResponse, fallbackNote?: string) => {
   paymentStatus.value = 'failed'
   paymentNote.value = order?.note || fallbackNote || null
+  if (checkoutOrderCode.value) {
+    pendingPaymentStore.markOrderTerminal(checkoutOrderCode.value, 'failed', order)
+  }
 }
 
 const handlePaymentCancelled = (order?: PaymentResponse, fallbackNote?: string) => {
   paymentStatus.value = 'cancel'
   paymentNote.value = order?.note || fallbackNote || null
+  if (checkoutOrderCode.value) {
+    pendingPaymentStore.markOrderTerminal(checkoutOrderCode.value, 'cancel', order)
+  }
 }
+
+watch(isPaymentModalOpen, (open) => {
+  pendingPaymentStore.setStoreModalOpen(open)
+})
+
+watch(
+  () => pendingPaymentStore.lastCompletedPayment,
+  (completed) => {
+    if (!completed) return
+    syncOwnedState()
+  }
+)
+
+onUnmounted(() => {
+  pendingPaymentStore.setStoreModalOpen(false)
+})
 
 const handleRetryPayment = async () => {
   if (!checkoutItem.value || isCreatingPayment.value) return
@@ -642,6 +785,7 @@ const handleRetryPayment = async () => {
                 description: featuredSkin.description,
                 imagePlaceholderText: featuredSkin.imagePlaceholderText,
                 imageUrl: getSkinDefaultImage(featuredSkin),
+                version: featuredSkin.version ?? null,
                 updatedAt: featuredSkin.updatedAt || featuredSkin.createdAt || null
               })"
               class="px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-black font-bold font-mono text-sm uppercase tracking-wider transition-all shadow-lg shadow-amber-400/20 flex items-center gap-2 cursor-pointer"
@@ -680,10 +824,21 @@ const handleRetryPayment = async () => {
       <!-- SECTION CATALOG: TẤT CẢ SKIN TRANG PHỤC NHÂN VẬT -->
       <StoreCatalogSection 
         :catalog-items="localizedCatalogItems"
+        :has-unused-ticket="Boolean(myTicketKey?.hasKey)"
         @inspect="openItemInspector"
         @buy="handleRequestBuy"
+        @open-redeem="handleOpenRedeemModal"
       />
     </template>
+
+    <!-- Modal Đổi Mã Quà Tặng (Reward Ticket) -->
+    <RedeemTicketModal
+      :is-open="isRedeemModalOpen"
+      :skins="catalogItems"
+      :my-key="myTicketKey"
+      @close="isRedeemModalOpen = false"
+      @redeemed="handleTicketRedeemed"
+    />
 
     <!-- Modal 1: Inspector Chi Tiết Skin -->
     <StoreInspectorModal 

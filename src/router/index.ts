@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { isLocalDevMode } from '../utils/env'
+import { getStoredAuthToken, getStoredAuthUser } from '../utils/authStorage'
 
 const routes = [
   { 
@@ -103,8 +104,25 @@ const routes = [
         meta: { title: 'Cửa hàng & Đơn hàng', titleEn: 'Store & Orders', isAdmin: true }
       },
       {
+        path: 'store/skins',
+        redirect: '/admin/store'
+      },
+      {
         path: 'store/orders',
         redirect: '/admin/store'
+      },
+      {
+        path: 'reconciliations',
+        alias: 'store/reconciliations',
+        name: 'AdminReconciliations',
+        component: () => import('../views/admin/AdminReconciliationsView.vue'),
+        meta: { title: 'Đối soát Late-PAID', titleEn: 'Late-PAID Reconciliations', isAdmin: true }
+      },
+      {
+        path: 'tickets',
+        name: 'AdminTickets',
+        component: () => import('../views/admin/AdminTicketsView.vue'),
+        meta: { title: 'Kho Mã Quà Tặng', titleEn: 'Reward Tickets', isAdmin: true }
       },
       {
         path: 'news',
@@ -129,6 +147,18 @@ const routes = [
         name: 'AdminNewsDetail',
         component: () => import('../views/admin/AdminNewsDetailView.vue'),
         meta: { title: 'Xem bản tin', titleEn: 'News Preview', isAdmin: true }
+      },
+      {
+        path: 'audit-logs',
+        name: 'AdminAuditLogs',
+        component: () => import('../views/admin/AdminAuditLogsView.vue'),
+        meta: { title: 'Nhật ký kiểm toán', titleEn: 'Admin Audit Logs', isAdmin: true }
+      },
+      {
+        path: 'system',
+        name: 'AdminSystem',
+        component: () => import('../views/admin/AdminSystemView.vue'),
+        meta: { title: 'Sức khỏe hệ thống', titleEn: 'System Health', isAdmin: true }
       }
     ]
   },
@@ -171,19 +201,16 @@ router.beforeEach(async (to, _from, next) => {
     return next({ path: targetPath, query: cleanedQuery, replace: true })
   }
 
-  const token = sessionStorage.getItem('ter_auth_token')
-  const userJson = sessionStorage.getItem('ter_auth_user')
-  let user: any = null
-  if (userJson) {
-    try {
-      user = JSON.parse(userJson)
-    } catch {
-      user = null
-    }
+  const authStore = useAuthStore()
+  if (getStoredAuthToken()) {
+    await authStore.verifySessionOnBoot()
   }
 
+  const token = getStoredAuthToken()
+  const user = getStoredAuthUser()
+
   const isAuthenticated = !!token && !!user
-  const isAdmin = user?.role?.toLowerCase() === 'admin'
+  const isAdmin = user?.role?.toLowerCase() === 'admin' && (user?.status?.toUpperCase() || 'ACTIVE') === 'ACTIVE'
   const localDevBypass = isLocalDevMode()
 
   // 1. Kiểm tra Route yêu cầu đăng nhập chung (như /profile, /profile/edit)

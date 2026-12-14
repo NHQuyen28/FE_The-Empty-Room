@@ -6,25 +6,80 @@ export const formatVND = (val: number): string => {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val)
 }
 
-export const formatDate = (dateStr?: string | Date | null, fallback: string = 'Mới gia nhập'): string => {
-  if (!dateStr) return fallback
+export const VN_TIMEZONE = 'Asia/Ho_Chi_Minh'
+
+const parseUtcDate = (dateStr?: string | Date | null): Date | null => {
+  if (!dateStr) return null
+  if (dateStr instanceof Date) {
+    return isNaN(dateStr.getTime()) ? null : dateStr
+  }
+  const raw = String(dateStr).trim()
+  if (!raw) return null
+  // ISO timestamp without timezone suffix from .NET UTC DateTime -> treat as UTC
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw) ? `${raw}Z` : raw
+  const d = new Date(normalized)
+  return isNaN(d.getTime()) ? null : d
+}
+
+const getVnDateParts = (d: Date) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: VN_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(d)
+
+  const map: Record<string, string> = {}
+  for (const p of parts) {
+    map[p.type] = p.value
+  }
+  return map
+}
+
+const getDefaultDateFallback = (fallback?: string): string => {
+  if (fallback !== undefined) return fallback
   try {
-    const d = new Date(dateStr)
-    if (isNaN(d.getTime())) return String(dateStr)
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    return useLocaleStore().t('Mới gia nhập', 'Recently joined')
+  } catch {
+    return '--'
+  }
+}
+
+export const formatDate = (dateStr?: string | Date | null, fallback?: string): string => {
+  if (!dateStr) return getDefaultDateFallback(fallback)
+  try {
+    const d = parseUtcDate(dateStr)
+    if (!d) return String(dateStr)
+    const p = getVnDateParts(d)
+    return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`
   } catch {
     return String(dateStr)
   }
 }
 
-export const formatDateOnly = (dateStr?: string | Date | null, fallback: string = 'Mới gia nhập'): string => {
+export const formatDateTimeSeconds = (dateStr?: string | Date | null, fallback: string = '--'): string => {
   if (!dateStr) return fallback
   try {
-    const d = new Date(dateStr)
-    if (isNaN(d.getTime())) return String(dateStr)
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
+    const d = parseUtcDate(dateStr)
+    if (!d) return String(dateStr)
+    const p = getVnDateParts(d)
+    return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`
+  } catch {
+    return String(dateStr)
+  }
+}
+
+export const formatDateOnly = (dateStr?: string | Date | null, fallback?: string): string => {
+  if (!dateStr) return getDefaultDateFallback(fallback)
+  try {
+    const d = parseUtcDate(dateStr)
+    if (!d) return String(dateStr)
+    const p = getVnDateParts(d)
+    return `${p.day}/${p.month}/${p.year}`
   } catch {
     return String(dateStr)
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   Search,
@@ -26,9 +26,25 @@ const props = withDefaults(
   defineProps<{
     posts: AdminNewsPost[]
     isLoading?: boolean
+    serverPagination?: boolean
+    currentPage?: number
+    totalPages?: number
+    totalItems?: number
+    selectedCategory?: 'all' | 'patch' | 'devlog'
+    selectedStatus?: 'all' | 'published' | 'draft'
+    searchQuery?: string
+    categoryCounts?: { all: number; patch: number; devlog: number } | null
   }>(),
   {
-    isLoading: false
+    isLoading: false,
+    serverPagination: false,
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    selectedCategory: 'all',
+    selectedStatus: 'all',
+    searchQuery: '',
+    categoryCounts: null
   }
 )
 
@@ -37,63 +53,91 @@ const emit = defineEmits<{
   (e: 'togglePin', postId: string): void
   (e: 'toggleStatus', postId: string): void
   (e: 'deletePost', postId: string): void
+  (e: 'update:selectedCategory', val: 'all' | 'patch' | 'devlog'): void
+  (e: 'update:selectedStatus', val: 'all' | 'published' | 'draft'): void
+  (e: 'update:searchQuery', val: string): void
+  (e: 'update:currentPage', val: number): void
 }>()
 
-const searchQuery = ref('')
-const selectedCategory = ref<'all' | 'patch' | 'devlog'>('all')
-const selectedStatus = ref<'all' | 'published' | 'draft' | 'pinned'>('all')
-const currentPage = ref(1)
+const localSearchQuery = ref(props.searchQuery)
+const localCategory = ref<'all' | 'patch' | 'devlog'>(props.selectedCategory)
+const localStatus = ref<'all' | 'published' | 'draft'>(props.selectedStatus)
+const localPage = ref(1)
 const itemsPerPage = 6
 
+watch(() => props.searchQuery, (v) => { localSearchQuery.value = v })
+watch(() => props.selectedCategory, (v) => { localCategory.value = v })
+watch(() => props.selectedStatus, (v) => { localStatus.value = v })
+
+const handleSearchInput = (val: string) => {
+  localSearchQuery.value = val
+  localPage.value = 1
+  emit('update:searchQuery', val)
+}
+
+const handleStatusChange = (val: 'all' | 'published' | 'draft') => {
+  localStatus.value = val
+  localPage.value = 1
+  emit('update:selectedStatus', val)
+}
+
 const filteredPosts = computed(() => {
+  if (props.serverPagination) return props.posts
   return props.posts.filter(p => {
-    // Filter theo Category
-    if (selectedCategory.value !== 'all' && p.category !== selectedCategory.value) {
+    if (localCategory.value !== 'all' && p.category !== localCategory.value) {
       return false
     }
-
-    // Filter theo Status
-    if (selectedStatus.value === 'pinned') {
-      if (!p.pinned && p.status !== 'pinned') return false
-    } else if (selectedStatus.value !== 'all' && p.status !== selectedStatus.value) {
+    if (localStatus.value !== 'all' && p.status !== localStatus.value) {
       return false
     }
-
-    // Search query
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.toLowerCase().trim()
+    if (localSearchQuery.value.trim()) {
+      const q = localSearchQuery.value.toLowerCase().trim()
       const matchTitle = p.title.toLowerCase().includes(q)
       const matchAuthor = p.author.toLowerCase().includes(q)
       const matchId = p.id.toLowerCase().includes(q)
       return matchTitle || matchAuthor || matchId
     }
-
     return true
   })
 })
 
-const totalPages = computed(() => Math.ceil(filteredPosts.value.length / itemsPerPage) || 1)
+const activePage = computed(() => (props.serverPagination ? props.currentPage : localPage.value))
+const activeTotalPages = computed(() =>
+  props.serverPagination ? Math.max(1, props.totalPages) : (Math.ceil(filteredPosts.value.length / itemsPerPage) || 1)
+)
+const activeTotalItems = computed(() =>
+  props.serverPagination ? props.totalItems : filteredPosts.value.length
+)
 
 const paginatedPosts = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
+  if (props.serverPagination) return filteredPosts.value
+  const start = (localPage.value - 1) * itemsPerPage
   return filteredPosts.value.slice(start, start + itemsPerPage)
 })
 
-const counts = computed(() => ({
-  all: props.posts.length,
-  patch: props.posts.filter(p => p.category === 'patch').length,
-  devlog: props.posts.filter(p => p.category === 'devlog').length
-}))
+const counts = computed(() => {
+  if (props.categoryCounts) return props.categoryCounts
+  return {
+    all: props.posts.length,
+    patch: props.posts.filter(p => p.category === 'patch').length,
+    devlog: props.posts.filter(p => p.category === 'devlog').length
+  }
+})
 
 const goToPage = (page: number) => {
-  if (page >= 1 && page <= totalPages.value) {
-    currentPage.value = page
+  if (page >= 1 && page <= activeTotalPages.value) {
+    if (props.serverPagination) {
+      emit('update:currentPage', page)
+    } else {
+      localPage.value = page
+    }
   }
 }
 
 const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
-  selectedCategory.value = cat
-  currentPage.value = 1
+  localCategory.value = cat
+  localPage.value = 1
+  emit('update:selectedCategory', cat)
 }
 </script>
 
@@ -106,14 +150,14 @@ const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
         <button
           @click="handleCategoryChange('all')"
           :class="[
-            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5',
-            selectedCategory === 'all'
+            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5 cursor-pointer',
+            localCategory === 'all'
               ? 'bg-amber-400 text-black font-bold shadow-md shadow-amber-400/20'
               : 'bg-[#181d28] text-zinc-400 hover:text-white hover:bg-[#202736] border border-[#262c3b]'
           ]"
         >
           <span>{{ localeStore.t('TẤT CẢ', 'ALL') }}</span>
-          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', selectedCategory === 'all' ? 'bg-black/30 text-black' : 'bg-zinc-800 text-zinc-300']">
+          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', localCategory === 'all' ? 'bg-black/30 text-black' : 'bg-zinc-800 text-zinc-300']">
             {{ counts.all }}
           </span>
         </button>
@@ -121,14 +165,14 @@ const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
         <button
           @click="handleCategoryChange('patch')"
           :class="[
-            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5',
-            selectedCategory === 'patch'
+            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5 cursor-pointer',
+            localCategory === 'patch'
               ? 'bg-emerald-500 text-black font-bold shadow-md shadow-emerald-500/20'
               : 'bg-[#181d28] text-zinc-400 hover:text-white hover:bg-[#202736] border border-[#262c3b]'
           ]"
         >
           <span>{{ localeStore.t('BẢN CẬP NHẬT', 'PATCH NOTES') }}</span>
-          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', selectedCategory === 'patch' ? 'bg-black/30 text-black' : 'bg-emerald-950 text-emerald-300']">
+          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', localCategory === 'patch' ? 'bg-black/30 text-black' : 'bg-emerald-950 text-emerald-300']">
             {{ counts.patch }}
           </span>
         </button>
@@ -136,25 +180,36 @@ const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
         <button
           @click="handleCategoryChange('devlog')"
           :class="[
-            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5',
-            selectedCategory === 'devlog'
+            'px-3.5 py-1.5 text-xs font-mono font-medium rounded transition-colors flex items-center gap-1.5 cursor-pointer',
+            localCategory === 'devlog'
               ? 'bg-blue-500 text-white font-bold shadow-md shadow-blue-500/20'
               : 'bg-[#181d28] text-zinc-400 hover:text-white hover:bg-[#202736] border border-[#262c3b]'
           ]"
         >
           <span>{{ localeStore.t('DEVLOG', 'DEVLOG') }}</span>
-          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', selectedCategory === 'devlog' ? 'bg-black/30 text-white' : 'bg-blue-950 text-blue-300']">
+          <span :class="['px-1.5 py-0.2 rounded-full text-[10px]', localCategory === 'devlog' ? 'bg-black/30 text-white' : 'bg-blue-950 text-blue-300']">
             {{ counts.devlog }}
           </span>
         </button>
       </div>
 
-      <!-- Search + Create Button -->
-      <div class="flex items-center gap-3 w-full lg:w-auto">
-        <div class="relative flex-1 lg:w-64">
+      <!-- Status Filter + Search + Create Button -->
+      <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+        <select
+          :value="localStatus"
+          @change="handleStatusChange(($event.target as HTMLSelectElement).value as 'all' | 'published' | 'draft')"
+          class="bg-[#181d28] border border-[#262c3b] rounded text-xs font-mono text-zinc-200 px-2.5 py-1.5 focus:border-amber-400 focus:outline-none cursor-pointer"
+        >
+          <option value="all">{{ localeStore.t('Mọi trạng thái', 'All status') }}</option>
+          <option value="published">{{ localeStore.t('Xuất bản', 'Published') }}</option>
+          <option value="draft">{{ localeStore.t('Bản nháp', 'Draft') }}</option>
+        </select>
+
+        <div class="relative flex-1 lg:w-56">
           <Search class="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
-            v-model="searchQuery"
+            :value="localSearchQuery"
+            @input="handleSearchInput(($event.target as HTMLInputElement).value)"
             type="text"
             :placeholder="localeStore.t('Tìm theo tiêu đề, tác giả...', 'Search by title, author...')"
             class="w-full bg-[#181d28] border border-[#262c3b] rounded text-sm text-zinc-200 pl-9 pr-3 py-1.5 focus:border-amber-400 focus:outline-none placeholder-zinc-500"
@@ -211,7 +266,7 @@ const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
                 <RouterLink
                   :to="`/admin/news/${post.id}`"
                   class="w-12 h-12 rounded bg-[#181d28] border border-[#2a3040] hover:border-amber-400 flex items-center justify-center shrink-0 overflow-hidden text-zinc-500 transition group/img cursor-pointer"
-                  title="Bấm để xem chi tiết bài đăng"
+                  :title="localeStore.t('Bấm để xem chi tiết bài đăng', 'Click to view post details')"
                 >
                   <img
                     v-if="post.imageUrl"
@@ -225,7 +280,7 @@ const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
                   <RouterLink
                     :to="`/admin/news/${post.id}`"
                     class="font-bold text-white hover:text-amber-400 hover:underline transition-colors line-clamp-1 flex items-center gap-1.5 cursor-pointer"
-                    title="Bấm để xem chi tiết bài đăng"
+                    :title="localeStore.t('Bấm để xem chi tiết bài đăng', 'Click to view post details')"
                   >
                     <Pin v-if="post.pinned" class="w-3.5 h-3.5 text-amber-400 shrink-0 fill-amber-400" />
                     <span>{{ post.title }}</span>
@@ -374,25 +429,24 @@ const handleCategoryChange = (cat: 'all' | 'patch' | 'devlog') => {
     <!-- Pagination Footer -->
     <div class="p-4 border-t border-[#222732] flex items-center justify-between text-xs text-zinc-400 font-mono bg-[#141822]">
       <div>
-        {{ localeStore.t('Hiển thị', 'Showing') }} {{ paginatedPosts.length }} / {{ filteredPosts.length }} {{ localeStore.t('bài viết', 'posts') }}
-        <span v-if="filteredPosts.length !== posts.length">({{ localeStore.t('tổng', 'total') }} {{ posts.length }} {{ localeStore.t('bài', 'posts') }})</span>
+        {{ localeStore.t('Hiển thị', 'Showing') }} {{ paginatedPosts.length }} / {{ activeTotalItems }} {{ localeStore.t('bài viết', 'posts') }}
       </div>
 
       <div class="flex items-center gap-2">
         <button
-          @click="goToPage(currentPage - 1)"
-          :disabled="currentPage === 1"
-          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300"
+          @click="goToPage(activePage - 1)"
+          :disabled="activePage === 1"
+          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300 cursor-pointer"
         >
           <ChevronLeft class="w-4 h-4" />
         </button>
 
-        <span class="px-2">{{ localeStore.t('Trang', 'Page') }} {{ currentPage }} / {{ totalPages }}</span>
+        <span class="px-2">{{ localeStore.t('Trang', 'Page') }} {{ activePage }} / {{ activeTotalPages }}</span>
 
         <button
-          @click="goToPage(currentPage + 1)"
-          :disabled="currentPage === totalPages"
-          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300"
+          @click="goToPage(activePage + 1)"
+          :disabled="activePage === activeTotalPages"
+          class="p-1.5 rounded border border-[#262c3b] bg-[#181d28] hover:bg-[#222732] disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-zinc-300 cursor-pointer"
         >
           <ChevronRight class="w-4 h-4" />
         </button>

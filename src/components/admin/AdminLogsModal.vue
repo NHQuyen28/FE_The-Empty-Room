@@ -62,14 +62,14 @@ const filteredActivities = computed(() => {
       return false
     }
 
-    // Tìm kiếm theo từ khóa
+    // Tìm kiếm theo từ khóa (an toàn khi field null/undefined)
     if (searchQuery.value.trim()) {
       const q = searchQuery.value.toLowerCase().trim()
-      const matchActor = act.actor.toLowerCase().includes(q)
-      const matchEmail = act.actorEmail?.toLowerCase().includes(q) || false
-      const matchAction = act.action.toLowerCase().includes(q)
-      const matchDetail = act.detail.toLowerCase().includes(q)
-      const matchId = act.id.toLowerCase().includes(q)
+      const matchActor = (act.actor || '').toLowerCase().includes(q)
+      const matchEmail = (act.actorEmail || '').toLowerCase().includes(q)
+      const matchAction = (act.action || '').toLowerCase().includes(q)
+      const matchDetail = (act.detail || '').toLowerCase().includes(q)
+      const matchId = (act.id || '').toLowerCase().includes(q)
       return matchActor || matchEmail || matchAction || matchDetail || matchId
     }
 
@@ -260,7 +260,7 @@ const getActorIconBoxClass = (act: RecentActivity) => {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-bold text-white text-sm group-hover:text-amber-400 transition-colors">
-                  {{ act.actor }}
+                  {{ act.actor || localeStore.t('Hệ thống', 'System') }}
                 </span>
                 <span v-if="act.actorEmail" class="text-xs text-zinc-500 hidden md:inline font-mono">
                   ({{ act.actorEmail }})

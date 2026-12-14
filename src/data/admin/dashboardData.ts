@@ -140,8 +140,8 @@ export const recentActivities: RecentActivity[] = [
     statusText: 'Đã khóa',
     statusType: 'danger',
     timestamp: '24/11/2026 19:40',
-    targetRoute: '/admin/users/USR-9400',
-    targetLabel: 'Xem Hồ Sơ Vi Phạm [#USR-9400]'
+    targetRoute: '/admin/users/670000000000000000009400',
+    targetLabel: 'Xem Hồ Sơ Vi Phạm [#9400]'
   },
   {
     id: 'ACT-1090',
@@ -237,8 +237,8 @@ export const recentActivities: RecentActivity[] = [
     statusText: 'Cập nhật',
     statusType: 'info',
     timestamp: '24/11/2026 17:15',
-    targetRoute: '/admin/users/USR-9402',
-    targetLabel: 'Xem Hồ Sơ Survivor_Alex [#USR-9402]'
+    targetRoute: '/admin/users/670000000000000000009402',
+    targetLabel: 'Xem Hồ Sơ Survivor_Alex [#9402]'
   },
   {
     id: 'ACT-1084',

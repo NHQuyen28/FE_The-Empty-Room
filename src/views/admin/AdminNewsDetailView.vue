@@ -13,6 +13,7 @@ import {
 import type { AdminNewsPost } from '../../types/admin'
 import { adminService } from '../../services/adminService'
 import { isLocalhost } from '../../utils/env'
+import { getApiErrorMessage } from '../../utils/apiErrors'
 import { sampleAdminNews } from '../../data/samples'
 import NewsDetail from '../../components/news/NewsDetail.vue'
 import RetroModal from '../../components/common/RetroModal.vue'
@@ -119,33 +120,42 @@ onMounted(() => {
   loadPost()
 })
 
+const isTogglingPin = ref(false)
+
 const handleTogglePin = async () => {
-  if (!post.value) return
-  const nextPinned = !post.value.pinned
+  if (!post.value || isTogglingPin.value) return
+  isTogglingPin.value = true
+  const prevPinned = !!post.value.pinned
+  const nextPinned = !prevPinned
   post.value.pinned = nextPinned
-  if (nextPinned) {
-    post.value.status = 'pinned'
-    showToast(
-      localeStore.t(
-        `Đã ghim bài viết "${localizedPostTitle.value}" lên đầu trang chủ!`,
-        `Pinned post "${localizedPostTitle.value}" to the top!`
-      ),
-      'info'
-    )
-  } else {
-    post.value.status = 'published'
-    showToast(
-      localeStore.t(
-        `Đã bỏ ghim bài viết "${localizedPostTitle.value}".`,
-        `Unpinned post "${localizedPostTitle.value}".`
-      ),
-      'info'
-    )
-  }
   try {
     await adminService.pinNews(post.value.id, nextPinned)
+    if (nextPinned) {
+      showToast(
+        localeStore.t(
+          `Đã ghim bài viết "${localizedPostTitle.value}" lên đầu trang chủ!`,
+          `Pinned post "${localizedPostTitle.value}" to the top!`
+        ),
+        'info'
+      )
+    } else {
+      showToast(
+        localeStore.t(
+          `Đã bỏ ghim bài viết "${localizedPostTitle.value}".`,
+          `Unpinned post "${localizedPostTitle.value}".`
+        ),
+        'info'
+      )
+    }
   } catch (err) {
+    post.value.pinned = prevPinned
     console.error('Lỗi khi ghim bài qua API:', err)
+    showToast(
+      getApiErrorMessage(err, localeStore.locale, 'Không thể cập nhật trạng thái ghim bài viết.', 'Failed to update pin status.'),
+      'error'
+    )
+  } finally {
+    isTogglingPin.value = false
   }
 }
 
@@ -166,7 +176,10 @@ const confirmDelete = async () => {
     }, 900)
   } catch (err: any) {
     console.error('Lỗi khi xóa bài viết qua API:', err)
-    showToast(err?.message || localeStore.t('Không thể xóa bài viết.', 'Failed to delete post.'), 'error')
+    showToast(
+      getApiErrorMessage(err, localeStore.locale, 'Không thể xóa bài viết.', 'Failed to delete post.'),
+      'error'
+    )
     isDeleting.value = false
     isDeleteModalOpen.value = false
   }
@@ -187,14 +200,14 @@ const confirmDelete = async () => {
       <div
         v-if="toastMessage"
         :class="[
-          'fixed bottom-6 right-6 z-50 p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
+          'fixed bottom-6 right-6 z-[80] p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
           toastMessage.type === 'success' ? 'bg-emerald-950 border-emerald-500 text-emerald-200' :
           toastMessage.type === 'error' ? 'bg-rose-950 border-rose-500 text-rose-200' :
           'bg-sky-950 border-sky-500 text-sky-200'
         ]"
       >
         <CheckCircle v-if="toastMessage.type === 'success'" class="w-5 h-5 text-emerald-400 shrink-0" />
-        <AlertCircle v-else class="w-5 h-5 text-sky-400 shrink-0" />
+        <AlertCircle v-else class="w-5 h-5 shrink-0" :class="toastMessage.type === 'error' ? 'text-rose-400' : 'text-sky-400'" />
         <span>{{ toastMessage.text }}</span>
       </div>
     </transition>
@@ -302,8 +315,9 @@ const confirmDelete = async () => {
             <!-- Nút 2: Ghim / Bỏ ghim -->
             <button
               type="button"
+              :disabled="isTogglingPin"
               @click="handleTogglePin"
-              class="px-3.5 py-2 rounded-lg text-xs font-mono font-medium flex items-center gap-1.5 border transition cursor-pointer"
+              class="px-3.5 py-2 rounded-lg text-xs font-mono font-medium flex items-center gap-1.5 border transition cursor-pointer disabled:opacity-50"
               :class="post.pinned
                 ? 'bg-amber-400/15 text-amber-300 border-amber-400/40 hover:bg-amber-400/25'
                 : 'bg-[#181d28] text-zinc-300 border-[#262c3b] hover:text-white hover:bg-[#202736]'"
@@ -384,7 +398,7 @@ const confirmDelete = async () => {
             @click="confirmDelete"
             class="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
           >
-            <span>{{ isDeleting ? 'Đang xóa...' : 'XÁC NHẬN XÓA' }}</span>
+            <span>{{ isDeleting ? localeStore.t('Đang xóa...', 'Deleting...') : localeStore.t('XÁC NHẬN XÓA', 'CONFIRM DELETE') }}</span>
           </button>
         </div>
       </div>

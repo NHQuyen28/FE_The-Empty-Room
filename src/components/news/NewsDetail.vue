@@ -12,6 +12,7 @@ import { getNewsCategoryBadge, formatDate } from '../../utils/formatters'
 import { useLocaleStore } from '../../stores/locale'
 import { localizeNewsPost } from '../../data/samples/translations'
 import { getTranslatedHtml, isHtmlTranslating, isTextTranslating } from '../../utils/autoTranslate'
+import { sanitizeHtml } from '../../utils/sanitizeHtml'
 
 const localeStore = useLocaleStore()
 
@@ -38,7 +39,7 @@ const rawBodyHtml = computed(() => {
 
 const parsedBodyText = computed(() => {
   if (!rawBodyHtml.value) return ''
-  return getTranslatedHtml(rawBodyHtml.value, localeStore.locale)
+  return sanitizeHtml(getTranslatedHtml(rawBodyHtml.value, localeStore.locale))
 })
 
 const isTranslating = computed(() => {

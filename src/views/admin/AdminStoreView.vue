@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
+import { ref, computed, onMounted, watch, defineAsyncComponent } from 'vue'
 import {
   CreditCard,
   ShoppingCart,
   CheckCircle,
   AlertCircle,
-  RefreshCw
+  RefreshCw,
+  EyeOff
 } from 'lucide-vue-next'
 import type {
   AdminOrder,
@@ -22,12 +23,12 @@ import AdminOrderTable, {
 import AdminStoreItemTable from '../../components/admin/AdminStoreItemTable.vue'
 import AdminConfirmModal from '../../components/admin/AdminConfirmModal.vue'
 import { adminService } from '../../services/adminService'
-import { storeService } from '../../services/storeService'
 import { isLocalhost } from '../../utils/env'
 import {
   normalizePaymentStatus,
   canAdminCancelOrder
 } from '../../utils/paymentStatus'
+import { API_ERROR_CODES, getApiErrorMessage, getErrorCode } from '../../utils/apiErrors'
 import { sampleAdminOrders, sampleAdminStoreItems } from '../../data/samples'
 import { useLocaleStore } from '../../stores/locale'
 
@@ -44,10 +45,25 @@ const currentTab = ref<'orders' | 'items'>('orders')
 const orders = ref<AdminOrder[]>([])
 const allOrdersSnapshot = ref<AdminOrder[]>([])
 const selectedOrderStatus = ref<AdminOrderStatusFilter>('all')
+const orderSearchQuery = ref('')
+const orderPage = ref(1)
+const orderLimit = 10
+const orderTotalItems = ref(0)
+const orderTotalPages = ref(1)
 const storeItems = ref<AdminStoreItem[]>([])
+const skinStatusFilter = ref<'all' | 'active' | 'hidden'>('all')
+const skinSearchQuery = ref('')
+const skinPage = ref(1)
+const skinLimit = 12
+const skinTotalItems = ref(0)
+const skinTotalPages = ref(1)
+const serverStoreStats = ref<StoreStatsSummary | null>(null)
 const isLoading = ref(true)
 const isLoadingOrders = ref(false)
+const isLoadingSkins = ref(false)
 const isRefreshing = ref(false)
+
+const isOrdersServerPaginated = computed(() => true)
 
 const normalizeOrderItem = (o: any): AdminOrder => {
   const normalized = normalizePaymentStatus(o.paymentStatus || o.status)
@@ -58,57 +74,38 @@ const normalizeOrderItem = (o: any): AdminOrder => {
   }
 }
 
-const sortOrdersByCreatedAtDesc = (list: AdminOrder[]): AdminOrder[] => {
-  return [...list].sort((a, b) => {
-    const ta = new Date(a.createdAt).getTime() || 0
-    const tb = new Date(b.createdAt).getTime() || 0
-    return tb - ta
-  })
-}
-
 const filterSampleByStatus = (list: AdminOrder[], status: AdminOrderStatusFilter): AdminOrder[] => {
   if (status === 'all') return list
-  if (status === 'failed') {
-    return list.filter(o => o.paymentStatus === 'failed' || o.paymentStatus === 'cancel')
-  }
   return list.filter(o => o.paymentStatus === status)
 }
 
 const fetchOrdersByStatus = async (status: AdminOrderStatusFilter = selectedOrderStatus.value) => {
   isLoadingOrders.value = true
   try {
-    let normalizedList: AdminOrder[] = []
-    if (status === 'failed') {
-      // Tab 'Thất bại' gom cả đơn 'failed' và đơn 'cancel' (Admin hủy)
-      const [failedRes, cancelRes] = await Promise.all([
-        adminService.getStoreOrders({ limit: 100, status: 'failed' }),
-        adminService.getStoreOrders({ limit: 100, status: 'cancel' })
-      ])
-      const merged = [
-        ...(failedRes.data?.items || []).map(normalizeOrderItem),
-        ...(cancelRes.data?.items || []).map(normalizeOrderItem)
-      ]
-      normalizedList = sortOrdersByCreatedAtDesc(merged)
-    } else {
-      const params: { limit: number; status?: string } = { limit: 100 }
-      if (status !== 'all') {
-        params.status = status
-      }
-      const ordersRes = await adminService.getStoreOrders(params)
-      normalizedList = (ordersRes.data?.items || []).map(normalizeOrderItem)
+    const search = orderSearchQuery.value.trim() || undefined
+    const params: { page: number; limit: number; status?: string; search?: string } = {
+      page: orderPage.value,
+      limit: orderLimit,
+      search
     }
+    if (status !== 'all') {
+      params.status = status
+    }
+    const ordersRes = await adminService.getStoreOrders(params)
+    const normalizedList = (ordersRes.data?.items || []).map(normalizeOrderItem)
+    orderTotalItems.value = ordersRes.data?.totalItems ?? normalizedList.length
+    orderTotalPages.value = Math.max(1, ordersRes.data?.totalPages ?? 1)
 
-    if (isLocalhost() && normalizedList.length === 0 && allOrdersSnapshot.value.length === 0) {
+    if (isLocalhost() && normalizedList.length === 0 && allOrdersSnapshot.value.length === 0 && !search) {
       const sampleNormalized = sampleAdminOrders.map(normalizeOrderItem)
       allOrdersSnapshot.value = sampleNormalized
       orders.value = filterSampleByStatus(sampleNormalized, status)
+      orderTotalItems.value = orders.value.length
+      orderTotalPages.value = 1
       return
     }
 
     orders.value = normalizedList
-    if (status === 'all') {
-      allOrdersSnapshot.value = normalizedList
-    }
   } catch (err) {
     console.error('Lỗi khi tải danh sách đơn hàng từ máy chủ:', err)
     if (isLocalhost()) {
@@ -117,49 +114,107 @@ const fetchOrdersByStatus = async (status: AdminOrderStatusFilter = selectedOrde
         allOrdersSnapshot.value = sampleNormalized
       }
       orders.value = filterSampleByStatus(sampleNormalized, status)
+      orderTotalItems.value = orders.value.length
+      orderTotalPages.value = 1
     } else {
       orders.value = []
+      orderTotalItems.value = 0
+      orderTotalPages.value = 1
     }
   } finally {
     isLoadingOrders.value = false
   }
 }
 
+let orderSearchDebounce: ReturnType<typeof setTimeout> | null = null
+watch(orderSearchQuery, () => {
+  if (orderSearchDebounce) clearTimeout(orderSearchDebounce)
+  orderSearchDebounce = setTimeout(() => {
+    orderPage.value = 1
+    void fetchOrdersByStatus(selectedOrderStatus.value)
+  }, 350)
+})
+
+const handleOrderPageChange = (page: number) => {
+  orderPage.value = page
+  void fetchOrdersByStatus(selectedOrderStatus.value)
+}
+
+const fetchAdminSkinsList = async () => {
+  isLoadingSkins.value = true
+  try {
+    const res = await adminService.getAdminSkins({
+      status: skinStatusFilter.value,
+      search: skinSearchQuery.value.trim() || undefined,
+      page: skinPage.value,
+      limit: skinLimit
+    })
+    storeItems.value = res.data?.items || []
+    skinTotalItems.value = res.data?.pagination?.totalCount ?? storeItems.value.length
+    skinTotalPages.value = Math.max(1, res.data?.pagination?.totalPages ?? 1)
+    if (isLocalhost() && storeItems.value.length === 0 && !skinSearchQuery.value.trim() && skinStatusFilter.value === 'all') {
+      storeItems.value = [...sampleAdminStoreItems]
+      skinTotalItems.value = storeItems.value.length
+      skinTotalPages.value = 1
+    }
+  } catch (err) {
+    console.error('Lỗi khi tải kho trang phục Admin từ máy chủ:', err)
+    if (isLocalhost()) {
+      storeItems.value = [...sampleAdminStoreItems]
+      skinTotalItems.value = storeItems.value.length
+      skinTotalPages.value = 1
+    } else {
+      storeItems.value = []
+      skinTotalItems.value = 0
+      skinTotalPages.value = 1
+      showToast(
+        getApiErrorMessage(err, localeStore.locale, 'Không thể tải danh sách trang phục.', 'Failed to load character skins.'),
+        'error'
+      )
+    }
+  } finally {
+    isLoadingSkins.value = false
+  }
+}
+
+let skinSearchDebounce: ReturnType<typeof setTimeout> | null = null
+watch(skinSearchQuery, () => {
+  if (skinSearchDebounce) clearTimeout(skinSearchDebounce)
+  skinSearchDebounce = setTimeout(() => {
+    skinPage.value = 1
+    fetchAdminSkinsList()
+  }, 350)
+})
+
+watch(skinStatusFilter, () => {
+  skinPage.value = 1
+  fetchAdminSkinsList()
+})
+
+const handleSkinPageChange = (page: number) => {
+  skinPage.value = page
+  fetchAdminSkinsList()
+}
+
 const loadStoreData = async () => {
   isLoading.value = true
   try {
-    const status = selectedOrderStatus.value
-    const [allOrdersRes, skinsRes] = await Promise.all([
-      adminService.getStoreOrders({ limit: 100 }),
-      storeService.getSkins()
+    const [allOrdersRes, statsRes] = await Promise.all([
+      adminService.getStoreOrders({ page: 1, limit: 100 }),
+      adminService.getStoreStats().catch(() => null),
+      fetchOrdersByStatus(selectedOrderStatus.value),
+      fetchAdminSkinsList()
     ])
+    if (statsRes?.data) {
+      serverStoreStats.value = statsRes.data
+    }
     const allNormalized = (allOrdersRes.data?.items || []).map(normalizeOrderItem)
     allOrdersSnapshot.value = allNormalized
 
-    if (status === 'all') {
-      orders.value = allNormalized
-    } else if (status === 'failed') {
-      const [failedRes, cancelRes] = await Promise.all([
-        adminService.getStoreOrders({ limit: 100, status: 'failed' }),
-        adminService.getStoreOrders({ limit: 100, status: 'cancel' })
-      ])
-      orders.value = sortOrdersByCreatedAtDesc([
-        ...(failedRes.data?.items || []).map(normalizeOrderItem),
-        ...(cancelRes.data?.items || []).map(normalizeOrderItem)
-      ])
-    } else {
-      const filteredRes = await adminService.getStoreOrders({ limit: 100, status })
-      orders.value = (filteredRes.data?.items || []).map(normalizeOrderItem)
-    }
-
-    storeItems.value = (skinsRes.data as any) || []
-    if (isLocalhost()) {
-      if (allOrdersSnapshot.value.length === 0) {
-        const sampleNormalized = sampleAdminOrders.map(normalizeOrderItem)
-        allOrdersSnapshot.value = sampleNormalized
-        orders.value = filterSampleByStatus(sampleNormalized, status)
-      }
-      if (storeItems.value.length === 0) storeItems.value = [...sampleAdminStoreItems]
+    if (isLocalhost() && allOrdersSnapshot.value.length === 0) {
+      const sampleNormalized = sampleAdminOrders.map(normalizeOrderItem)
+      allOrdersSnapshot.value = sampleNormalized
+      orders.value = filterSampleByStatus(sampleNormalized, selectedOrderStatus.value)
     }
   } catch (err) {
     console.error('Lỗi khi tải dữ liệu cửa hàng từ máy chủ:', err)
@@ -167,11 +222,9 @@ const loadStoreData = async () => {
       const sampleNormalized = sampleAdminOrders.map(normalizeOrderItem)
       allOrdersSnapshot.value = sampleNormalized
       orders.value = filterSampleByStatus(sampleNormalized, selectedOrderStatus.value)
-      storeItems.value = [...sampleAdminStoreItems]
     } else {
       allOrdersSnapshot.value = []
       orders.value = []
-      storeItems.value = []
     }
   } finally {
     isLoading.value = false
@@ -180,6 +233,7 @@ const loadStoreData = async () => {
 
 const handleOrderStatusFilterChange = async (status: AdminOrderStatusFilter) => {
   selectedOrderStatus.value = status
+  orderPage.value = 1
   await fetchOrdersByStatus(status)
 }
 
@@ -228,14 +282,14 @@ const storeStats = computed<StoreStatsSummary>(() => {
   }
 
   return {
-    totalRevenue: successOrders.reduce((sum, o) => sum + o.amount, 0),
+    totalRevenue: serverStoreStats.value?.totalRevenue ?? successOrders.reduce((sum, o) => sum + o.amount, 0),
     revenue7d: sumWithinDays(7),
     revenue30d: sumWithinDays(30),
     successOrdersCount: successOrders.length,
     pendingOrdersCount: pendingOrders.length,
     failedOrdersCount: failedOrders.length,
     cancelledOrdersCount: cancelledOrders.length,
-    activeProductsCount: activeItems
+    activeProductsCount: serverStoreStats.value?.activeSkinsCount ?? activeItems
   }
 })
 
@@ -245,10 +299,11 @@ const orderStatusCounts = computed<OrderStatusCounts>(() => {
     all: source.length,
     success: source.filter(o => o.paymentStatus === 'success').length,
     pending: source.filter(o => o.paymentStatus === 'pending').length,
-    failed: source.filter(o => o.paymentStatus === 'failed' || o.paymentStatus === 'cancel').length
+    cancel: source.filter(o => o.paymentStatus === 'cancel').length,
+    failed: source.filter(o => o.paymentStatus === 'failed').length
   }
-  if (selectedOrderStatus.value !== 'all') {
-    base[selectedOrderStatus.value] = orders.value.length
+  if (selectedOrderStatus.value !== 'all' && !orderSearchQuery.value.trim()) {
+    base[selectedOrderStatus.value] = orderTotalItems.value
   }
   return base
 })
@@ -259,6 +314,7 @@ const orderStatusCounts = computed<OrderStatusCounts>(() => {
 const isDetailModalOpen = ref(false)
 const selectedOrderForDetail = ref<AdminOrder | null>(null)
 const orderPendingCancel = ref<AdminOrder | null>(null)
+const cancelOrderNote = ref('')
 const isCancellingOrder = ref(false)
 
 const handleViewOrderDetail = (order: AdminOrder) => {
@@ -283,12 +339,14 @@ const requestCancelOrder = (orderId: string) => {
     void loadStoreData()
     return
   }
+  cancelOrderNote.value = ''
   orderPendingCancel.value = target
 }
 
 const closeCancelConfirm = () => {
   if (!isCancellingOrder.value) {
     orderPendingCancel.value = null
+    cancelOrderNote.value = ''
   }
 }
 
@@ -298,10 +356,11 @@ const confirmCancelOrder = async () => {
 
   isCancellingOrder.value = true
   try {
-    await adminService.cancelStoreOrder(target.id)
+    const trimmedNote = cancelOrderNote.value.trim()
+    await adminService.cancelStoreOrder(target.id, trimmedNote || undefined)
     target.paymentStatus = 'cancel'
     target.status = 'cancel'
-    target.note = 'Đơn hàng bị hủy thủ công bởi Quản trị viên.'
+    target.note = trimmedNote || localeStore.t('Đơn hàng bị hủy thủ công bởi Quản trị viên.', 'Manually cancelled by Admin.')
     showToast(
       localeStore.t(
         `Đã hủy giao dịch #${target.orderCode} (${target.id})`,
@@ -310,27 +369,44 @@ const confirmCancelOrder = async () => {
       'info'
     )
     orderPendingCancel.value = null
+    cancelOrderNote.value = ''
     if (isDetailModalOpen.value) {
       isDetailModalOpen.value = false
     }
     await loadStoreData()
   } catch (err: any) {
     console.error('Lỗi khi hủy đơn hàng qua API:', err)
-    const isExpiredOrNotFound = err?.status === 404 || err?.response?.status === 404
-    showToast(
-      isExpiredOrNotFound
-        ? localeStore.t(
-            'Đơn hàng đã hết hạn hoặc không còn ở trạng thái chờ xử lý.',
-            'Order has expired or is no longer pending.'
-          )
-        : err?.message ||
-          localeStore.t(
-            'Đơn hàng đã hết hạn hoặc không còn ở trạng thái chờ xử lý.',
-            'Order has expired or is no longer pending.'
-          ),
-      'error'
-    )
+    const status = err?.status || err?.response?.status
+    const code = getErrorCode(err)
+    if (status === 404) {
+      showToast(
+        localeStore.t(
+          'Không tìm thấy đơn hàng này trong hệ thống (404).',
+          'Order not found in the system (404).'
+        ),
+        'error'
+      )
+    } else if (status === 409 || code === API_ERROR_CODES.ORDER_ALREADY_TERMINAL) {
+      showToast(
+        localeStore.t(
+          'Đơn hàng đã chuyển sang trạng thái kết thúc (đã thanh toán, hết hạn hoặc đã hủy trước đó) — không thể hủy.',
+          'Order is already in a terminal state (paid, expired, or cancelled) and cannot be cancelled.'
+        ),
+        'error'
+      )
+    } else {
+      showToast(
+        getApiErrorMessage(
+          err,
+          localeStore.locale,
+          'Không thể hủy đơn hàng. Vui lòng thử lại.',
+          'Failed to cancel order. Please try again.'
+        ),
+        'error'
+      )
+    }
     orderPendingCancel.value = null
+    cancelOrderNote.value = ''
     if (isDetailModalOpen.value) {
       isDetailModalOpen.value = false
     }
@@ -345,8 +421,10 @@ const confirmCancelOrder = async () => {
 // ==========================================
 const isItemModalOpen = ref(false)
 const selectedItemForEdit = ref<AdminStoreItem | null>(null)
+const isSavingSkin = ref(false)
 const isItemDetailModalOpen = ref(false)
 const selectedItemForDetail = ref<AdminStoreItem | null>(null)
+const togglingSkinIds = ref<Set<string>>(new Set())
 
 const handleViewItemDetail = (item: AdminStoreItem) => {
   selectedItemForDetail.value = item
@@ -364,6 +442,8 @@ const handleEditItem = (item: AdminStoreItem) => {
 }
 
 const handleSaveItem = async (payload: StoreItemPayload) => {
+  if (isSavingSkin.value) return
+  isSavingSkin.value = true
   const normalizedKey = payload.itemKey.trim().toLowerCase()
   const normalizedImages = (payload.imageUrls && payload.imageUrls.length > 0
     ? payload.imageUrls
@@ -373,73 +453,38 @@ const handleSaveItem = async (payload: StoreItemPayload) => {
   ).map(u => u.trim()).filter(Boolean).slice(0, 4)
   const defaultImageUrl = normalizedImages[0] || ''
 
-  if (payload.id) {
-    // Chỉnh sửa item đã có
-    const updateBody: StoreItemPayload = {
-      ...payload,
-      itemKey: normalizedKey,
-      imageUrl: defaultImageUrl,
-      imageUrls: normalizedImages
-    }
-
-    try {
-      const res = await adminService.updateSkin(payload.id, updateBody)
-      const idx = storeItems.value.findIndex(i => i.id === payload.id)
-      if (idx !== -1) {
-        storeItems.value[idx] = {
-          ...storeItems.value[idx],
-          ...(res.data || {}),
-          name: res.data?.name || payload.name,
-          itemKey: res.data?.itemKey || normalizedKey,
-          category: 'outfit',
-          rarity: payload.rarity,
-          price: res.data?.price ?? payload.price,
-          description: res.data?.description || payload.description,
-          imageUrl: res.data?.imageUrl || defaultImageUrl,
-          imageUrls: res.data?.imageUrls || normalizedImages,
-          status: res.data?.status || payload.status
-        }
+  try {
+    if (payload.id) {
+      // Chỉnh sửa item đã có
+      const updateBody: StoreItemPayload = {
+        ...payload,
+        itemKey: normalizedKey,
+        imageUrl: defaultImageUrl,
+        imageUrls: normalizedImages
       }
+
+      await adminService.updateSkin(payload.id, updateBody)
       showToast(localeStore.t(`Đã cập nhật trang phục "${payload.name}"`, `Updated skin "${payload.name}"`))
       isItemModalOpen.value = false
-    } catch (err: any) {
-      console.error('Lỗi khi cập nhật skin qua API:', err)
-      showToast(
-        err?.message ||
-          localeStore.t(
-            'Không thể cập nhật trang phục. Vui lòng kiểm tra lại dữ liệu.',
-            'Failed to update skin. Please check your input and try again.'
-          ),
-        'error'
-      )
-    }
-  } else {
-    // Thêm skin mới
-    const newItem: AdminStoreItem = {
-      id: `skin-${Date.now().toString().slice(-4)}`,
-      itemKey: normalizedKey,
-      name: payload.name,
-      category: 'outfit',
-      rarity: payload.rarity,
-      price: payload.price,
-      description: payload.description,
-      imageUrl: defaultImageUrl,
-      imageUrls: normalizedImages,
-      imagePlaceholderText: payload.name.slice(0, 15),
-      features: ['Thay đổi ngoại hình nhân vật', 'Hiệu ứng âm thanh bước chân riêng biệt'],
-      status: payload.status,
-      salesCount: 0,
-      revenue: 0
-    }
-
-    try {
-      const res = await adminService.createSkin(newItem)
-      const createdItem: AdminStoreItem = {
-        ...newItem,
-        ...(res.data || {}),
-        id: res.data?.id || newItem.id
+      await Promise.all([fetchAdminSkinsList(), adminService.getStoreStats().then(r => { if (r.data) serverStoreStats.value = r.data }).catch(() => {})])
+    } else {
+      // Thêm skin mới
+      const newItem: Partial<AdminStoreItem> = {
+        itemKey: normalizedKey,
+        name: payload.name,
+        category: 'outfit',
+        rarity: payload.rarity,
+        price: payload.price,
+        description: payload.description,
+        imageUrl: defaultImageUrl,
+        imageUrls: normalizedImages,
+        imagePlaceholderText: payload.name.slice(0, 15),
+        features: ['Thay đổi ngoại hình nhân vật', 'Hiệu ứng âm thanh bước chân riêng biệt'],
+        status: payload.status,
+        sortOrder: payload.sortOrder ?? 0
       }
-      storeItems.value.unshift(createdItem)
+
+      await adminService.createSkin(newItem)
       showToast(
         localeStore.t(
           `Đã thêm mới trang phục "${payload.name}" vào cửa hàng!`,
@@ -447,76 +492,146 @@ const handleSaveItem = async (payload: StoreItemPayload) => {
         )
       )
       isItemModalOpen.value = false
-    } catch (err: any) {
-      console.error('Lỗi khi tạo skin qua API:', err)
-      showToast(
-        err?.message ||
-          localeStore.t(
-            'Không thể tạo trang phục mới. Vui lòng kiểm tra mã vật phẩm hoặc hình ảnh.',
-            'Failed to create new skin. Please check item key or images.'
-          ),
-        'error'
-      )
+      await Promise.all([fetchAdminSkinsList(), adminService.getStoreStats().then(r => { if (r.data) serverStoreStats.value = r.data }).catch(() => {})])
     }
+  } catch (err: any) {
+    console.error('Lỗi khi lưu skin qua API:', err)
+    showToast(
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        payload.id
+          ? 'Không thể cập nhật trang phục. Vui lòng kiểm tra lại dữ liệu.'
+          : 'Không thể tạo trang phục mới. Vui lòng kiểm tra mã vật phẩm hoặc hình ảnh.',
+        payload.id
+          ? 'Failed to update skin. Please check your input and try again.'
+          : 'Failed to create new skin. Please check item key or images.'
+      ),
+      'error'
+    )
+  } finally {
+    isSavingSkin.value = false
   }
 }
 
 const handleToggleItemStatus = async (itemId: string) => {
+  if (togglingSkinIds.value.has(itemId)) return
   const item = storeItems.value.find(i => i.id === itemId)
   if (!item) return
 
+  togglingSkinIds.value.add(itemId)
   const prevStatus = item.status
   const nextStatus = prevStatus === 'active' ? 'hidden' : 'active'
   item.status = nextStatus
   try {
-    await adminService.updateSkinStatus(itemId, nextStatus)
+    const res = await adminService.updateSkinStatus(itemId, nextStatus)
+    if (res.data?.version !== undefined) {
+      item.version = res.data.version
+    }
     showToast(
       item.status === 'active'
         ? localeStore.t(`Đã mở bán trang phục "${item.name}"`, `Published skin "${item.name}"`)
         : localeStore.t(`Đã tạm ẩn trang phục "${item.name}" khỏi cửa hàng`, `Hid skin "${item.name}" from store`),
       'info'
     )
+    void adminService.getStoreStats().then(r => { if (r.data) serverStoreStats.value = r.data }).catch(() => {})
   } catch (err: any) {
     item.status = prevStatus
     console.error('Lỗi khi cập nhật trạng thái skin qua API:', err)
     showToast(
-      err?.message ||
-        localeStore.t(
-          'Không thể cập nhật trạng thái trang phục. Vui lòng thử lại.',
-          'Failed to update skin status. Please try again.'
-        ),
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể cập nhật trạng thái trang phục. Vui lòng thử lại.',
+        'Failed to update skin status. Please try again.'
+      ),
       'error'
     )
+  } finally {
+    togglingSkinIds.value.delete(itemId)
   }
 }
 
 const itemPendingDelete = ref<AdminStoreItem | null>(null)
+const isDeletingSkin = ref(false)
+const skinHasSalesConflictItem = ref<AdminStoreItem | null>(null)
+const isSwitchingToHidden = ref(false)
 
 const handleDeleteItem = (itemId: string) => {
   const item = storeItems.value.find(i => i.id === itemId)
-  if (item) {
-    itemPendingDelete.value = item
+  if (!item) return
+  if (item.itemKey?.toLowerCase() === 'kane') {
+    showToast(
+      localeStore.t(
+        'Nhân vật mặc định "kane" được bảo vệ và không thể xóa.',
+        'Default character "kane" is protected and cannot be deleted.'
+      ),
+      'error'
+    )
+    return
   }
+  itemPendingDelete.value = item
 }
 
 const confirmDeleteItem = async () => {
   const item = itemPendingDelete.value
-  if (!item) return
+  if (!item || isDeletingSkin.value) return
+  isDeletingSkin.value = true
   try {
     await adminService.deleteSkin(item.id)
-    storeItems.value = storeItems.value.filter(i => i.id !== item.id)
     showToast(localeStore.t(`Đã xóa trang phục "${item.name}"`, `Deleted skin "${item.name}"`), 'info')
     itemPendingDelete.value = null
+    await Promise.all([fetchAdminSkinsList(), adminService.getStoreStats().then(r => { if (r.data) serverStoreStats.value = r.data }).catch(() => {})])
   } catch (err: any) {
     console.error('Lỗi khi xóa skin qua API:', err)
+    const code = getErrorCode(err)
+    const status = err?.status || err?.response?.status
+    if (status === 409 || code === API_ERROR_CODES.SKIN_HAS_SALES) {
+      itemPendingDelete.value = null
+      skinHasSalesConflictItem.value = item
+      return
+    }
     showToast(
-      err?.message ||
-        localeStore.t(
-          'Không thể xóa trang phục. Vui lòng thử lại.',
-          'Failed to delete skin. Please try again.'
-        ),
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể xóa trang phục. Vui lòng thử lại.',
+        'Failed to delete skin. Please try again.'
+      ),
       'error'
     )
+  } finally {
+    isDeletingSkin.value = false
+  }
+}
+
+const confirmSwitchConflictSkinToHidden = async () => {
+  const item = skinHasSalesConflictItem.value
+  if (!item) return
+  isSwitchingToHidden.value = true
+  try {
+    await adminService.updateSkinStatus(item.id, 'hidden')
+    showToast(
+      localeStore.t(
+        `Đã chuyển trang phục "${item.name}" sang trạng thái TẠM ẨN.`,
+        `Switched skin "${item.name}" to HIDDEN.`
+      ),
+      'info'
+    )
+    skinHasSalesConflictItem.value = null
+    await fetchAdminSkinsList()
+  } catch (err) {
+    showToast(
+      getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể chuyển trạng thái trang phục.',
+        'Failed to update skin status.'
+      ),
+      'error'
+    )
+  } finally {
+    isSwitchingToHidden.value = false
   }
 }
 </script>
@@ -535,7 +650,7 @@ const confirmDeleteItem = async () => {
       <div
         v-if="toastMessage"
         :class="[
-          'fixed bottom-6 right-6 z-50 p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
+          'fixed bottom-6 right-6 z-[80] p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
           toastMessage.type === 'success' ? 'bg-emerald-950 border-emerald-500 text-emerald-200' :
           toastMessage.type === 'error' ? 'bg-red-950 border-red-500 text-red-200' :
           'bg-sky-950 border-sky-500 text-sky-200'
@@ -611,7 +726,7 @@ const confirmDeleteItem = async () => {
           >
             <ShoppingCart class="w-3.5 h-3.5" />
             <span>{{ localeStore.t('CỬA HÀNG', 'STORE') }}</span>
-            <span class="text-[10px] opacity-70">({{ storeItems.length }})</span>
+            <span class="text-[10px] opacity-70">({{ skinTotalItems || storeItems.length }})</span>
           </button>
         </div>
       </div>
@@ -629,6 +744,12 @@ const confirmDeleteItem = async () => {
           :is-loading="isLoading || isLoadingOrders"
           :selected-status="selectedOrderStatus"
           :status-counts="orderStatusCounts"
+          :server-pagination="isOrdersServerPaginated"
+          :current-page="orderPage"
+          :total-pages="orderTotalPages"
+          :total-items="orderTotalItems"
+          v-model:search-query="orderSearchQuery"
+          @update:current-page="handleOrderPageChange"
           @statusChange="handleOrderStatusFilterChange"
           @viewDetail="handleViewOrderDetail"
           @cancelOrder="requestCancelOrder"
@@ -639,7 +760,14 @@ const confirmDeleteItem = async () => {
       <div v-else-if="currentTab === 'items'">
         <AdminStoreItemTable
           :items="storeItems"
-          :is-loading="isLoading"
+          :is-loading="isLoading || isLoadingSkins"
+          :server-pagination="true"
+          :current-page="skinPage"
+          :total-pages="skinTotalPages"
+          :total-items="skinTotalItems"
+          v-model:search-query="skinSearchQuery"
+          v-model:status-filter="skinStatusFilter"
+          @update:current-page="handleSkinPageChange"
           @createItem="handleCreateItem"
           @viewDetail="handleViewItemDetail"
           @editItem="handleEditItem"
@@ -671,6 +799,19 @@ const confirmDeleteItem = async () => {
           </p>
         </div>
 
+        <div class="space-y-1.5">
+          <label class="block text-[11px] font-mono uppercase text-zinc-400">
+            {{ localeStore.t('Ghi chú lý do hủy (tùy chọn):', 'Cancellation reason note (optional):') }}
+          </label>
+          <input
+            v-model="cancelOrderNote"
+            type="text"
+            maxlength="200"
+            :placeholder="localeStore.t('VD: Khách hàng yêu cầu hủy đơn...', 'e.g. Customer requested cancellation...')"
+            class="w-full bg-[#181d28] border border-[#262c3b] rounded px-3 py-2 text-xs text-zinc-200 focus:border-amber-400 focus:outline-none placeholder-zinc-500"
+          />
+        </div>
+
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#222732]">
           <button
             type="button"
@@ -696,7 +837,8 @@ const confirmDeleteItem = async () => {
     <AdminStoreItemModal
       :isOpen="isItemModalOpen"
       :item="selectedItemForEdit"
-      @close="isItemModalOpen = false"
+      :is-saving="isSavingSkin"
+      @close="!isSavingSkin && (isItemModalOpen = false)"
       @save="handleSaveItem"
     />
 
@@ -711,13 +853,65 @@ const confirmDeleteItem = async () => {
     <!-- 3. Xác Nhận Xóa Skin -->
     <AdminConfirmModal
       :is-open="!!itemPendingDelete"
+      :is-loading="isDeletingSkin"
       :title="localeStore.t('Xác nhận xóa trang phục', 'Confirm Delete Skin')"
       :message="localeStore.t(
         `Bạn có chắc chắn muốn xóa trang phục '${itemPendingDelete?.name || ''}'? Hành động này không thể hoàn tác.`,
         `Are you sure you want to delete skin '${itemPendingDelete?.name || ''}'? This action cannot be undone.`
       )"
-      @close="itemPendingDelete = null"
+      @close="!isDeletingSkin && (itemPendingDelete = null)"
       @confirm="confirmDeleteItem"
     />
+
+    <!-- 4. Modal 409 SKIN_HAS_SALES: Gợi ý chuyển sang TẠM ẨN thay vì xóa cứng -->
+    <div
+      v-if="skinHasSalesConflictItem"
+      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+    >
+      <div class="bg-[#11141c] border border-amber-500/40 rounded-lg max-w-md w-full p-5 space-y-4 shadow-2xl">
+        <div class="space-y-1.5">
+          <h3 class="text-base font-bold text-amber-400 flex items-center gap-2">
+            <AlertCircle class="w-5 h-5 shrink-0" />
+            <span>{{ localeStore.t('Không thể xóa trang phục đã có giao dịch', 'Cannot Delete Skin With Sales') }}</span>
+          </h3>
+          <p class="text-xs text-zinc-300 leading-relaxed">
+            {{
+              localeStore.t(
+                `Trang phục "${skinHasSalesConflictItem.name}" (${skinHasSalesConflictItem.itemKey}) đã có lịch sử người chơi mua/sở hữu nên hệ thống bảo vệ dữ liệu không cho phép xóa cứng. Bạn có muốn chuyển trang phục này sang trạng thái TẠM ẨN (hidden) để ngừng bán trên Store không?`,
+                `Skin "${skinHasSalesConflictItem.name}" (${skinHasSalesConflictItem.itemKey}) already has sales history and cannot be permanently deleted. Would you like to switch it to HIDDEN to stop selling it in the Store?`
+              )
+            }}
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#222732]">
+          <button
+            type="button"
+            @click="skinHasSalesConflictItem = null"
+            :disabled="isSwitchingToHidden"
+            class="px-4 py-2 rounded text-xs font-mono font-medium bg-[#1c2230] text-zinc-300 hover:text-white hover:bg-[#262c3b] transition cursor-pointer disabled:opacity-50"
+          >
+            {{ localeStore.t('Để sau', 'Cancel') }}
+          </button>
+          <button
+            type="button"
+            @click="confirmSwitchConflictSkinToHidden"
+            :disabled="isSwitchingToHidden || skinHasSalesConflictItem.status === 'hidden'"
+            class="px-4 py-2 rounded text-xs font-mono font-bold bg-amber-400 hover:bg-amber-300 text-black transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <EyeOff class="w-3.5 h-3.5" />
+            <span>
+              {{
+                skinHasSalesConflictItem.status === 'hidden'
+                  ? localeStore.t('Đã ở trạng thái Tạm ẩn', 'Already Hidden')
+                  : isSwitchingToHidden
+                    ? localeStore.t('Đang xử lý...', 'Switching...')
+                    : localeStore.t('Chuyển sang Tạm ẩn', 'Switch to Hidden')
+              }}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

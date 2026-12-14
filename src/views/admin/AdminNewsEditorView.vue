@@ -21,8 +21,8 @@ import {
 import type { AdminNewsPost, NewsPostPayload } from '../../types/admin'
 import { adminService } from '../../services/adminService'
 import { getApiBaseUrl, isLocalhost } from '../../utils/env'
+import { validateUploadImageFile, getApiErrorMessage } from '../../utils/apiErrors'
 import { sampleAdminNews } from '../../data/samples'
-import { newsService } from '../../services/newsService'
 import { useLocaleStore } from '../../stores/locale'
 import AdminConfirmModal from '../../components/admin/AdminConfirmModal.vue'
 const AdminRichTextEditor = defineAsyncComponent(() => import('../../components/admin/AdminRichTextEditor.vue'))
@@ -108,12 +108,9 @@ const handleCoverDrop = (e: DragEvent) => {
 }
 
 const processCoverFile = async (file: File) => {
-  if (!file.type.startsWith('image/')) {
-    error.value = 'Vui lòng chọn tệp định dạng hình ảnh (PNG, JPG, WEBP).'
-    return
-  }
-  if (file.size > 10 * 1024 * 1024) {
-    error.value = 'Kích thước ảnh bìa tối đa là 10MB.'
+  const validationErr = validateUploadImageFile(file, localeStore.locale)
+  if (validationErr) {
+    error.value = validationErr
     return
   }
 
@@ -125,18 +122,16 @@ const processCoverFile = async (file: File) => {
       error.value = ''
       return
     }
+    error.value = localeStore.t('Máy chủ không trả về đường dẫn ảnh bìa.', 'Server did not return a cover image URL.')
   } catch (err) {
-    console.warn('Lỗi khi tải ảnh lên server, dùng base64 local fallback:', err)
+    console.error('Lỗi khi tải ảnh bìa lên server:', err)
+    error.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể tải ảnh bìa lên máy chủ. Vui lòng kiểm tra định dạng (PNG/JPG/WEBP) và dung lượng <= 10MB.',
+      'Failed to upload cover image. Please check format (PNG/JPG/WEBP) and size <= 10MB.'
+    )
   }
-
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    if (event.target?.result) {
-      form.value.imageUrl = event.target.result as string
-      error.value = ''
-    }
-  }
-  reader.readAsDataURL(file)
 }
 
 const triggerCoverFileInput = () => {
@@ -161,14 +156,14 @@ onMounted(async () => {
   if (isEditMode.value && postId.value) {
     let found: AdminNewsPost | null = null
     try {
-      const res = await newsService.getNewsDetail(postId.value)
+      const res = await adminService.getNewsById(postId.value)
       if (res.data) {
-        found = res.data as any
+        found = res.data
       }
     } catch {
       try {
-        const listRes = await adminService.getAdminNews()
-        found = listRes.data?.find(p => p.id === postId.value) || null
+        const listRes = await adminService.getAdminNews({ page: 1, limit: 100 })
+        found = listRes.data?.items?.find(p => p.id === postId.value) || null
       } catch {}
     }
 
@@ -178,6 +173,7 @@ onMounted(async () => {
 
     if (found) {
       existingPost.value = found
+      const normalizedStatus: 'published' | 'draft' = found.status === 'draft' ? 'draft' : 'published'
       form.value = {
         id: found.id,
         title: found.title,
@@ -187,7 +183,7 @@ onMounted(async () => {
         summary: found.summary,
         bodyText: found.bodyText || '',
         imageUrl: found.imageUrl || '',
-        status: (found.status as any) || 'draft',
+        status: normalizedStatus,
         pinned: found.pinned || false
       }
       initialSnapshot.value = getFormSnapshot()
@@ -199,7 +195,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 
-const persistPost = async (targetStatus: 'draft' | 'published') => {
+const persistPost = async (targetStatus: 'draft' | 'published'): Promise<boolean> => {
   isSaving.value = true
   error.value = ''
   const nowStr = formatNow()
@@ -220,12 +216,7 @@ const persistPost = async (targetStatus: 'draft' | 'published') => {
 
   try {
     if (isEditMode.value && existingPost.value) {
-      try {
-        await adminService.updateNews(existingPost.value.id, payload)
-      } catch (err) {
-        console.error('Lỗi khi cập nhật bài viết qua API:', err)
-      }
-
+      await adminService.updateNews(existingPost.value.id, payload)
       existingPost.value.title = payload.title!
       existingPost.value.category = form.value.category
       existingPost.value.author = form.value.author
@@ -237,43 +228,68 @@ const persistPost = async (targetStatus: 'draft' | 'published') => {
       existingPost.value.pinned = finalPinned
       existingPost.value.updatedAt = nowStr
     } else {
-      const newId = `news-${Date.now().toString().slice(-6)}`
-      const newPost: AdminNewsPost = {
-        id: newId,
-        title: payload.title!,
-        category: form.value.category,
-        author: form.value.author,
-        authorRole: form.value.authorRole,
-        summary: form.value.summary,
-        imageUrl: form.value.imageUrl,
-        bodyText: form.value.bodyText,
-        status: finalStatus,
-        pinned: finalPinned,
-        viewsCount: 0,
-        createdAt: nowStr
-      }
-
-      try {
-        const res = await adminService.createNews(payload)
-        if (res.data?.id) {
-          newPost.id = res.data.id
-        }
-      } catch (err) {
-        console.error('Lỗi khi tạo bài viết qua API:', err)
-      }
-      existingPost.value = newPost
+      const res = await adminService.createNews(payload)
+      const createdId = res.data?.id || `news-${Date.now().toString().slice(-6)}`
+      existingPost.value = res.data
+        ? { ...res.data }
+        : {
+            id: createdId,
+            title: payload.title!,
+            category: form.value.category,
+            author: form.value.author,
+            authorRole: form.value.authorRole,
+            summary: form.value.summary,
+            imageUrl: form.value.imageUrl,
+            bodyText: form.value.bodyText,
+            status: finalStatus,
+            pinned: finalPinned,
+            viewsCount: 0,
+            createdAt: nowStr
+          }
     }
 
     form.value.status = finalStatus
     form.value.pinned = finalPinned
     initialSnapshot.value = getFormSnapshot()
+    return true
+  } catch (err) {
+    console.error('Lỗi khi lưu bài viết qua API:', err)
+    error.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể lưu bài viết lên máy chủ. Vui lòng kiểm tra lại thông tin.',
+      'Failed to save post to server. Please check your input.'
+    )
+    return false
   } finally {
     isSaving.value = false
   }
 }
 
+const validateRequiredNewsFields = (): boolean => {
+  if (!form.value.title.trim()) {
+    error.value = localeStore.t('Vui lòng nhập tiêu đề bài viết.', 'Please enter post title.')
+    return false
+  }
+  if (!form.value.summary.trim()) {
+    error.value = localeStore.t('Vui lòng nhập đoạn tóm tắt bài viết.', 'Please enter post summary.')
+    return false
+  }
+  if (!form.value.bodyText.trim()) {
+    error.value = localeStore.t('Vui lòng nhập nội dung chi tiết bài viết.', 'Please enter post content.')
+    return false
+  }
+  error.value = ''
+  return true
+}
+
 const handleSaveDraft = async () => {
-  await persistPost('draft')
+  // BE CreateNewsPostRequest bắt buộc Title, Summary và BodyText ngay cả khi tạo bản nháp mới
+  if (!isEditMode.value && !validateRequiredNewsFields()) {
+    return
+  }
+  const ok = await persistPost('draft')
+  if (!ok) return
   toastMessage.value = {
     type: 'info',
     text: localeStore.t('Đã lưu bản nháp thành công!', 'Draft saved successfully!')
@@ -281,25 +297,14 @@ const handleSaveDraft = async () => {
 }
 
 const requestPublish = () => {
-  if (!form.value.title.trim()) {
-    error.value = localeStore.t('Vui lòng nhập tiêu đề bài viết.', 'Please enter post title.')
-    return
-  }
-  if (!form.value.summary.trim()) {
-    error.value = localeStore.t('Vui lòng nhập đoạn tóm tắt bài viết.', 'Please enter post summary.')
-    return
-  }
-  if (!form.value.bodyText.trim()) {
-    error.value = localeStore.t('Vui lòng nhập nội dung chi tiết bài viết.', 'Please enter post content.')
-    return
-  }
-  error.value = ''
+  if (!validateRequiredNewsFields()) return
   isPublishConfirmOpen.value = true
 }
 
 const confirmPublish = async () => {
   isPublishConfirmOpen.value = false
-  await persistPost('published')
+  const ok = await persistPost('published')
+  if (!ok) return
   toastMessage.value = {
     type: 'success',
     text: isEditMode.value
@@ -328,7 +333,15 @@ const handleLeaveDiscard = () => {
 
 const handleLeaveSaveDraft = async () => {
   const target = pendingRoute.value || '/admin/news'
-  await persistPost('draft')
+  if (!isEditMode.value && !validateRequiredNewsFields()) {
+    isLeaveModalOpen.value = false
+    return
+  }
+  const ok = await persistPost('draft')
+  if (!ok) {
+    isLeaveModalOpen.value = false
+    return
+  }
   isLeaveModalOpen.value = false
   pendingRoute.value = null
   allowLeave.value = true
@@ -350,12 +363,14 @@ const handleLeaveSaveDraft = async () => {
       <div
         v-if="toastMessage"
         :class="[
-          'fixed bottom-6 right-6 z-50 p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
+          'fixed bottom-6 right-6 z-[80] p-4 rounded-lg border shadow-xl flex items-center gap-3 font-mono text-xs max-w-md',
           toastMessage.type === 'success' ? 'bg-emerald-950 border-emerald-500 text-emerald-200' :
+          toastMessage.type === 'error' ? 'bg-red-950 border-red-500 text-red-200' :
           'bg-sky-950 border-sky-500 text-sky-200'
         ]"
       >
-        <CheckCircle class="w-5 h-5 text-emerald-400 shrink-0" />
+        <CheckCircle v-if="toastMessage.type === 'success'" class="w-5 h-5 text-emerald-400 shrink-0" />
+        <AlertCircle v-else class="w-5 h-5 shrink-0" :class="toastMessage.type === 'error' ? 'text-red-400' : 'text-sky-400'" />
         <span>{{ toastMessage.text }}</span>
       </div>
     </transition>
@@ -556,7 +571,7 @@ const handleLeaveSaveDraft = async () => {
           <input
             ref="coverFileInputRef"
             type="file"
-            accept="image/*"
+            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
             class="hidden"
             @change="handleCoverFileChange"
           />
@@ -618,7 +633,7 @@ const handleLeaveSaveDraft = async () => {
                 {{ localeStore.t('Bấm để chọn file ảnh bìa hoặc kéo thả', 'Click to select cover image or drag & drop') }}
               </span>
               <span class="text-[10px] text-zinc-500 font-mono block">
-                {{ localeStore.t('JPG, PNG, WEBP (Tối đa 5MB)', 'JPG, PNG, WEBP (Max 5MB)') }}
+                {{ localeStore.t('PNG, JPG, WEBP (Tối đa 10MB)', 'PNG, JPG, WEBP (Max 10MB)') }}
               </span>
             </div>
           </div>

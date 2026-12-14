@@ -19,17 +19,17 @@ export const useStoreStore = defineStore('store', () => {
   const isLoading = ref(false)
   const error = ref<string | null>(null)
 
-  const fetchSkins = async (rarity?: string) => {
+  const fetchSkins = async () => {
     isLoading.value = true
     error.value = null
     try {
-      const res = await storeService.getSkins(rarity)
+      const res = await storeService.getSkins()
       const data = res.data || []
-      skins.value = data.length === 0 && isLocalhost() ? getLocalSkinsFallback(rarity) : data
+      skins.value = data.length === 0 && isLocalhost() ? getLocalSkinsFallback() : data
       return skins.value
     } catch (err: any) {
       if (isLocalhost()) {
-        skins.value = getLocalSkinsFallback(rarity)
+        skins.value = getLocalSkinsFallback()
         return skins.value
       }
       error.value = err?.message || 'Không thể tải danh sách skin từ máy chủ'
@@ -37,6 +37,11 @@ export const useStoreStore = defineStore('store', () => {
     } finally {
       isLoading.value = false
     }
+  }
+
+  const fetchMyPayments = async (page: number = 1, limit: number = 10) => {
+    const res = await storeService.getMyPayments(page, limit)
+    return res.data
   }
 
   const getSkinByKey = async (itemKey: string) => {
@@ -64,6 +69,7 @@ export const useStoreStore = defineStore('store', () => {
     isLoading,
     error,
     fetchSkins,
+    fetchMyPayments,
     getSkinByKey,
     verifySkinForCheckout,
     createPayOSLink,

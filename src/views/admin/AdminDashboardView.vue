@@ -95,7 +95,10 @@ const kpis = computed<AdminMetric[]>(() => {
       id: 'kpi-users',
       label: localeStore.t('TỔNG NGƯỜI DÙNG', 'TOTAL USERS'),
       value: String(m.totalUsers),
-      subValue: localeStore.t(`${m.payingUsersCount} người dùng đã nạp tiền`, `${m.payingUsersCount} paying users`),
+      subValue: localeStore.t(
+        `${m.payingUsersCount} người dùng đã nạp tiền (không gồm Admin/chờ duyệt)`,
+        `${m.payingUsersCount} paying users (excl. Admin/Pending)`
+      ),
       changePercent: `${m.payingUsersCount}/${m.totalUsers}`,
       isPositive: m.totalUsers >= 0,
       tag: ''
@@ -115,15 +118,44 @@ const kpis = computed<AdminMetric[]>(() => {
   ]
 })
 
-const chartPoints30d = computed(() =>
-  adminStore.chartData30d?.length ? adminStore.chartData30d : (adminStore.chartData || [])
-)
+const extraChartPoints = ref<Array<{ date: string; revenue: number; newUsers: number }>>([])
+const loadedChartDays = ref(90)
+let chartRequestSeq = 0
+
+const chartPoints30d = computed(() => {
+  if (extraChartPoints.value.length > 0) return extraChartPoints.value
+  return adminStore.chartData30d?.length ? adminStore.chartData30d : (adminStore.chartData || [])
+})
+
+const handleRequestChartDays = async (days: number) => {
+  const safeDays = Math.min(365, Math.max(7, Math.ceil(days)))
+  if (safeDays <= loadedChartDays.value) return
+  const seq = ++chartRequestSeq
+  try {
+    const res = await adminStore.fetchChartData(safeDays)
+    if (seq !== chartRequestSeq) return
+    if (res && res.length > 0) {
+      extraChartPoints.value = res
+      loadedChartDays.value = safeDays
+    }
+  } catch (err) {
+    console.error('Không thể tải thêm dữ liệu biểu đồ:', err)
+  }
+}
 
 const payingStats = computed<PayingUsersStats>(() => {
   const m = totalMetrics.value
-  const arppu = m.payingUsersCount > 0 ? Math.round(m.totalRevenue / m.payingUsersCount) : 0
+  const raw = adminStore.kpis
+  const rawArppu = raw && Number.isFinite(Number(raw.arppu)) ? Number(raw.arppu) : null
+  const rawPayingRate = raw && Number.isFinite(Number(raw.payingRate)) ? Number(raw.payingRate) : null
+
+  const arppu = rawArppu !== null
+    ? Math.round(rawArppu)
+    : (m.payingUsersCount > 0 ? Math.round(m.totalRevenue / m.payingUsersCount) : 0)
   const avgSpendPerUser = m.totalUsers > 0 ? Math.round(m.totalRevenue / m.totalUsers) : 0
-  const payingRate = m.totalUsers > 0 ? Math.min(100, (m.payingUsersCount / m.totalUsers) * 100) : 0
+  const payingRate = rawPayingRate !== null
+    ? Math.min(100, Math.max(0, rawPayingRate))
+    : (m.totalUsers > 0 ? Math.min(100, (m.payingUsersCount / m.totalUsers) * 100) : 0)
 
   return {
     totalUsers: m.totalUsers,
@@ -192,12 +224,11 @@ const activities = computed<RecentActivity[]>(() => {
   return base
 })
 
-const syncDashboardData = () =>
-  Promise.all([
-    adminStore.fetchDashboardData(),
-    adminStore.fetchOrders({ limit: 100 }).catch(() => []),
-    adminStore.fetchUsers({ limit: 100 }).catch(() => [])
-  ])
+const syncDashboardData = async () => {
+  extraChartPoints.value = []
+  loadedChartDays.value = 90
+  await adminStore.fetchDashboardData()
+}
 
 const loadDashboard = async () => {
   isLoading.value = true
@@ -250,8 +281,9 @@ const refreshData = async () => {
     <!-- Hiển thị Loading khi đang tải lần đầu -->
     <DataLoading 
       v-if="isLoading" 
-      :title="localeStore.t('ĐANG TẢI DỮ LIỆU TỔNG QUAN...', 'LOADING DASHBOARD DATA...')" 
-      :subtitle="localeStore.t('Đang đồng bộ số liệu thống kê hệ thống.', 'Synchronizing system analytics.')"
+      mode="admin"
+      :text="localeStore.t('ĐANG TẢI DỮ LIỆU TỔNG QUAN...', 'LOADING DASHBOARD DATA...')" 
+      :sub-text="localeStore.t('Đang đồng bộ số liệu thống kê hệ thống.', 'Synchronizing system analytics.')"
     />
 
     <!-- Nội dung chính sau khi tải xong -->
@@ -264,6 +296,7 @@ const refreshData = async () => {
         :orders="adminStore.orders || []"
         :users="adminStore.users || []"
         :chart-points="chartPoints30d"
+        @request-days="handleRequestChartDays"
       />
 
       <!-- 3. Tỷ lệ người dùng nạp tiền & Tỷ lệ trạng thái đơn hàng -->

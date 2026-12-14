@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Key, Eye, EyeOff, CheckCircle2, AlertTriangle } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useLocaleStore } from '../../stores/locale'
+import { getApiErrorMessage } from '../../utils/apiErrors'
 
 defineProps<{
   isOpen: boolean
@@ -13,6 +15,7 @@ const emit = defineEmits<{
   (e: 'success', message: string): void
 }>()
 
+const router = useRouter()
 const authStore = useAuthStore()
 const localeStore = useLocaleStore()
 
@@ -69,13 +72,23 @@ const handleSubmitChangePassword = async () => {
       currentPassword: passwordForm.value.currentPassword,
       newPassword: passwordForm.value.newPassword
     })
-    passwordModalSuccess.value = localeStore.t('Đổi mật khẩu thành công!', 'Password changed successfully!')
-    setTimeout(() => {
+    passwordModalSuccess.value = localeStore.t(
+      'Đổi mật khẩu thành công! Phiên hiện tại đã được thu hồi, đang chuyển về trang Đăng nhập...',
+      'Password changed successfully! Active sessions have been revoked, redirecting to Login...'
+    )
+    setTimeout(async () => {
       handleClose()
       emit('success', localeStore.t('Mật khẩu đã được cập nhật thành công.', 'Password updated successfully.'))
-    }, 1000)
+      await authStore.logout({ skipApi: true })
+      void router.replace({ path: '/login', query: { passwordChanged: 'true' } })
+    }, 1100)
   } catch (err: any) {
-    passwordModalError.value = err?.message || localeStore.t('Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.', 'Unable to change password. Please check your current password.')
+    passwordModalError.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.',
+      'Unable to change password. Please check your current password.'
+    )
   } finally {
     isChangingPassword.value = false
   }

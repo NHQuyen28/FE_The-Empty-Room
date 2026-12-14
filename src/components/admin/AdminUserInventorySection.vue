@@ -6,13 +6,12 @@ import {
   Check,
   Sparkles
 } from 'lucide-vue-next'
-import { useStoreStore } from '../../stores/store'
+import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
 import { localizeStoreItem } from '../../data/samples/translations'
 import { getSkinDefaultImage, handleSkinImageError } from '../../utils/skinImages'
-import type { StoreItem } from '../../types/store'
+import type { AdminStoreItem } from '../../types/admin'
 
-const storeStore = useStoreStore()
 const localeStore = useLocaleStore()
 
 interface UserItemDetail {
@@ -25,6 +24,7 @@ interface UserItemDetail {
   description: string
   imageUrl?: string
   placeholderText: string
+  status?: 'active' | 'hidden'
 }
 
 const props = withDefaults(
@@ -37,43 +37,63 @@ const props = withDefaults(
 )
 
 const searchQuery = ref<string>('')
-const catalogSkins = ref<StoreItem[]>([])
+const catalogSkins = ref<AdminStoreItem[]>([])
 
 onMounted(async () => {
   try {
-    const fetched = await storeStore.fetchSkins()
-    catalogSkins.value = fetched || []
+    // Dùng API Admin (status=all) để hiển thị đầy đủ cả các skin đã chuyển sang hidden mà user đang sở hữu
+    const res = await adminService.getAdminSkins({ status: 'all', page: 1, limit: 100 })
+    catalogSkins.value = res.data?.items || []
   } catch {
     catalogSkins.value = []
   }
 })
 
-// Phân giải danh sách itemKey thành danh sách thông tin Skin đầy đủ
+// Phân giải danh sách itemKey thành danh sách thông tin Skin đầy đủ (có fallback cho key không có trong catalog)
 const resolvedItems = computed<UserItemDetail[]>(() => {
-  const keysSet = new Set(
-    (props.ownedItemKeys || [])
-      .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
-      .map(k => k.trim().toLowerCase())
+  const normalizedKeys = Array.from(
+    new Set(
+      (props.ownedItemKeys || [])
+        .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+        .map(k => k.trim().toLowerCase())
+    )
   )
-  const list: UserItemDetail[] = []
+  const skinByKey = new Map<string, AdminStoreItem>()
+  for (const rawItem of catalogSkins.value) {
+    skinByKey.set((rawItem.itemKey || '').trim().toLowerCase(), rawItem)
+  }
 
-  // Duyệt catalog skins từ Backend hoặc mẫu Localhost
-  catalogSkins.value.forEach(rawItem => {
-    const item = localizeStoreItem(rawItem, localeStore.locale)
-    if (keysSet.has((item.itemKey || '').trim().toLowerCase())) {
+  const list: UserItemDetail[] = []
+  for (const key of normalizedKeys) {
+    const rawItem = skinByKey.get(key)
+    if (rawItem) {
+      const item = localizeStoreItem(rawItem as any, localeStore.locale)
       list.push({
-        id: item.id,
-        itemKey: item.itemKey,
+        id: rawItem.id,
+        itemKey: rawItem.itemKey,
         name: item.name,
         category: 'outfit',
         categoryLabel: localeStore.t('Trang Phục', 'Character Skin'),
-        priceVnd: item.price,
+        priceVnd: rawItem.price,
         description: item.description,
-        imageUrl: getSkinDefaultImage(item),
-        placeholderText: item.imagePlaceholderText || item.name
+        imageUrl: getSkinDefaultImage(rawItem),
+        placeholderText: rawItem.imagePlaceholderText || item.name,
+        status: rawItem.status
+      })
+    } else {
+      list.push({
+        id: key,
+        itemKey: key,
+        name: key.toUpperCase(),
+        category: 'outfit',
+        categoryLabel: localeStore.t('Trang Phục', 'Character Skin'),
+        priceVnd: 0,
+        description: localeStore.t('Trang phục đang lưu trong kho đồ người chơi.', 'Skin stored in player inventory.'),
+        placeholderText: key.toUpperCase(),
+        status: 'hidden'
       })
     }
-  })
+  }
 
   return list
 })
@@ -145,6 +165,14 @@ const filteredItems = computed(() => {
             <span class="absolute top-2 right-2 px-2 py-0.5 bg-emerald-950/90 text-emerald-300 border border-emerald-500 text-[10px] font-bold rounded z-10 shadow flex items-center gap-1">
               <Check class="w-3 h-3" />
               {{ localeStore.t('ĐÃ MUA', 'OWNED') }}
+            </span>
+
+            <!-- Badge Tạm Ẩn nếu skin đã bị ẩn trên Store -->
+            <span
+              v-if="item.status === 'hidden'"
+              class="absolute top-2 left-2 px-1.5 py-0.5 bg-zinc-900/90 text-zinc-300 border border-zinc-600 text-[9px] font-mono font-bold rounded z-10"
+            >
+              {{ localeStore.t('TẠM ẨN', 'HIDDEN') }}
             </span>
           </div>
 
