@@ -20,7 +20,11 @@ import type {
   AdminTicketItem,
   AdminTicketsListResponse,
   GenerateTicketsRequest,
-  GenerateTicketsResponse
+  GenerateTicketsResponse,
+  BulkRevokeTicketsRequest,
+  BulkRevokeTicketsResponse,
+  BatchRevokeTicketsRequest,
+  BatchRevokeTicketsResponse
 } from '../types/ticket'
 
 export const adminService = {
@@ -164,6 +168,12 @@ export const adminService = {
   },
   revokeTicket(id: string) {
     return api.patch<any, ApiResponse<AdminTicketItem>>(`/api/admin/tickets/${encodeURIComponent(id)}/revoke`)
+  },
+  revokeTicketsBulk(payload: BulkRevokeTicketsRequest) {
+    return api.post<any, ApiResponse<BulkRevokeTicketsResponse>>('/api/admin/tickets/revoke-bulk', payload)
+  },
+  revokeTicketsBatch(payload: BatchRevokeTicketsRequest) {
+    return api.post<any, ApiResponse<BatchRevokeTicketsResponse>>('/api/admin/tickets/revoke-batch', payload)
   },
 
   // 6. Late-PAID Payment Reconciliations

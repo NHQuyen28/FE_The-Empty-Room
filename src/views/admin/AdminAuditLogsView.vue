@@ -44,7 +44,9 @@ const ACTION_DICTIONARY: Record<string, ActionMeta> = {
   UPDATE_NEWS: { vi: 'Cập nhật bản tin', en: 'Update News', badgeCls: 'bg-sky-950/70 text-sky-300 border-sky-600/50', targetKind: 'news' },
   DELETE_NEWS: { vi: 'Xóa bản tin', en: 'Delete News', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'news' },
   GENERATE_TICKETS: { vi: 'Phát hành lô Ticket', en: 'Generate Tickets', badgeCls: 'bg-amber-950/70 text-amber-300 border-amber-600/50', targetKind: 'batch' },
-  REVOKE_TICKET: { vi: 'Thu hồi mã Ticket', en: 'Revoke Ticket', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'ticket' }
+  REVOKE_TICKET: { vi: 'Thu hồi mã Ticket', en: 'Revoke Ticket', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'ticket' },
+  BULK_REVOKE_TICKETS: { vi: 'Thu hồi nhiều mã Ticket', en: 'Bulk Revoke Tickets', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'ticket' },
+  REVOKE_TICKET_BATCH: { vi: 'Thu hồi cả lô Ticket', en: 'Revoke Ticket Batch', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'batch' }
 }
 
 const getActionMeta = (action: string): ActionMeta => {

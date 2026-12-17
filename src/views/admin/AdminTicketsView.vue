@@ -8,6 +8,7 @@ import {
   Copy,
   Check,
   Ban,
+  Layers,
   Download,
   CheckCircle,
   AlertCircle,
@@ -76,6 +77,7 @@ const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success')
 // Fetch tickets
 const loadTickets = async () => {
   isLoading.value = true
+  selectedTicketIds.value = []
   try {
     const res = await adminService.getTickets({
       status: statusFilter.value,
@@ -218,13 +220,247 @@ const downloadGeneratedCodes = (ext: 'txt' | 'csv') => {
   URL.revokeObjectURL(url)
 }
 
-// Revoke Modal
+// Revoke Modal (Single)
 const ticketPendingRevoke = ref<AdminTicketItem | null>(null)
 const isRevoking = ref(false)
 
 const canRevoke = (t: AdminTicketItem) => {
   const st = String(t.status || '').toUpperCase()
   return st === 'AVAILABLE' || st === 'CLAIMED'
+}
+
+// Multi-select Bulk Revoke State
+const selectedTicketIds = ref<string[]>([])
+const isBulkRevokeModalOpen = ref(false)
+const bulkRevokeReason = ref('')
+const bulkRevokeError = ref('')
+const isBulkRevoking = ref(false)
+
+const revocableTicketsOnPage = computed(() => tickets.value.filter(canRevoke))
+
+const isTicketSelected = (id: string) => selectedTicketIds.value.includes(id)
+
+const isAllRevocableSelected = computed(() => {
+  const revocable = revocableTicketsOnPage.value
+  if (revocable.length === 0) return false
+  return revocable.every(t => selectedTicketIds.value.includes(t.id))
+})
+
+const isSomeRevocableSelected = computed(() => {
+  return selectedTicketIds.value.length > 0 && !isAllRevocableSelected.value
+})
+
+const selectedTicketsOnPage = computed(() =>
+  tickets.value.filter(t => selectedTicketIds.value.includes(t.id))
+)
+
+const toggleSelectTicket = (item: AdminTicketItem) => {
+  if (!canRevoke(item)) return
+  if (selectedTicketIds.value.includes(item.id)) {
+    selectedTicketIds.value = selectedTicketIds.value.filter(id => id !== item.id)
+  } else {
+    selectedTicketIds.value = [...selectedTicketIds.value, item.id]
+  }
+}
+
+const toggleSelectAllOnPage = () => {
+  const revocableIds = revocableTicketsOnPage.value.map(t => t.id)
+  if (revocableIds.length === 0) return
+  if (isAllRevocableSelected.value) {
+    selectedTicketIds.value = []
+  } else {
+    selectedTicketIds.value = revocableIds.slice(0, 500)
+  }
+}
+
+const clearSelection = () => {
+  selectedTicketIds.value = []
+}
+
+const openBulkRevokeModal = () => {
+  if (selectedTicketIds.value.length === 0) return
+  bulkRevokeReason.value = ''
+  bulkRevokeError.value = ''
+  isBulkRevokeModalOpen.value = true
+}
+
+const confirmBulkRevoke = async () => {
+  if (isBulkRevoking.value) return
+  const uniqueIds = Array.from(new Set(selectedTicketIds.value.filter(Boolean)))
+  if (uniqueIds.length === 0 || uniqueIds.length > 500) {
+    bulkRevokeError.value = localeStore.t(
+      'Danh sách mã chọn thu hồi phải từ 1 đến 500 mã mỗi lần.',
+      'Please select between 1 and 500 tickets to revoke.'
+    )
+    return
+  }
+  if (bulkRevokeReason.value.trim().length > 200) {
+    bulkRevokeError.value = localeStore.t('Lý do tối đa 200 ký tự.', 'Reason must be 200 characters or less.')
+    return
+  }
+
+  bulkRevokeError.value = ''
+  isBulkRevoking.value = true
+  try {
+    const res = await adminService.revokeTicketsBulk({
+      ticketIds: uniqueIds,
+      reason: bulkRevokeReason.value.trim() || null
+    })
+    const data = res.data
+    const revoked = data?.revokedCount ?? 0
+    const skipped = data?.skippedCount ?? 0
+    const skippedRedeemed = data?.skippedRedeemedCount ?? 0
+    const skippedAlreadyRevoked = data?.skippedAlreadyRevokedCount ?? 0
+
+    let summaryText = localeStore.t(
+      `Đã thu hồi thành công ${revoked}/${data?.requestedCount ?? uniqueIds.length} mã quà tặng.`,
+      `Successfully revoked ${revoked}/${data?.requestedCount ?? uniqueIds.length} reward ticket(s).`
+    )
+    if (skipped > 0) {
+      const detailParts: string[] = []
+      if (skippedRedeemed > 0) {
+        detailParts.push(localeStore.t(`${skippedRedeemed} đã sử dụng`, `${skippedRedeemed} redeemed`))
+      }
+      if (skippedAlreadyRevoked > 0) {
+        detailParts.push(localeStore.t(`${skippedAlreadyRevoked} đã thu hồi trước đó`, `${skippedAlreadyRevoked} already revoked`))
+      }
+      summaryText +=
+        detailParts.length > 0
+          ? localeStore.t(
+              ` Bỏ qua ${skipped} mã (${detailParts.join(', ')}).`,
+              ` Skipped ${skipped} (${detailParts.join(', ')}).`
+            )
+          : localeStore.t(` Bỏ qua ${skipped} mã không khả dụng.`, ` Skipped ${skipped} non-revocable ticket(s).`)
+    }
+
+    isBulkRevokeModalOpen.value = false
+    clearSelection()
+    showToast(summaryText, revoked > 0 ? 'success' : 'info')
+    await loadTickets()
+  } catch (err) {
+    bulkRevokeError.value = getApiErrorMessage(
+      err,
+      localeStore.locale,
+      'Không thể thu hồi các mã đã chọn. Vui lòng thử lại.',
+      'Failed to bulk revoke selected tickets. Please try again.'
+    )
+  } finally {
+    isBulkRevoking.value = false
+  }
+}
+
+// Batch Revoke State (by batchId)
+const isBatchRevokeModalOpen = ref(false)
+const batchRevokeId = ref('')
+const batchRevokeReason = ref('')
+const batchRevokeError = ref('')
+const isBatchRevoking = ref(false)
+
+const availableBatchesOnPage = computed(() => {
+  const map = new Map<string, { batchId: string; note: string; revocableVisible: number; totalVisible: number }>()
+  for (const item of tickets.value) {
+    const bid = (item.batchId || '').trim()
+    if (!bid) continue
+    const existing = map.get(bid)
+    if (existing) {
+      existing.totalVisible += 1
+      if (canRevoke(item)) existing.revocableVisible += 1
+      if (!existing.note && item.note) existing.note = item.note
+    } else {
+      map.set(bid, {
+        batchId: bid,
+        note: item.note || '',
+        revocableVisible: canRevoke(item) ? 1 : 0,
+        totalVisible: 1
+      })
+    }
+  }
+  return Array.from(map.values())
+})
+
+const openBatchRevokeModal = (prefillBatchId?: string) => {
+  batchRevokeId.value = (prefillBatchId || '').trim()
+  batchRevokeReason.value = ''
+  batchRevokeError.value = ''
+  isBatchRevokeModalOpen.value = true
+}
+
+const confirmBatchRevoke = async () => {
+  if (isBatchRevoking.value) return
+  const cleanBatchId = batchRevokeId.value.trim()
+  if (!cleanBatchId) {
+    batchRevokeError.value = localeStore.t(
+      'Vui lòng nhập hoặc chọn Batch ID cần thu hồi.',
+      'Please enter or select a Batch ID to revoke.'
+    )
+    return
+  }
+  if (batchRevokeReason.value.trim().length > 200) {
+    batchRevokeError.value = localeStore.t('Lý do tối đa 200 ký tự.', 'Reason must be 200 characters or less.')
+    return
+  }
+
+  batchRevokeError.value = ''
+  isBatchRevoking.value = true
+  try {
+    const res = await adminService.revokeTicketsBatch({
+      batchId: cleanBatchId,
+      reason: batchRevokeReason.value.trim() || null
+    })
+    const data = res.data
+    const revoked = data?.revokedCount ?? 0
+    const totalInBatch = data?.totalInBatch ?? revoked
+    const skippedRedeemed = data?.skippedRedeemedCount ?? 0
+    const skippedAlreadyRevoked = data?.skippedAlreadyRevokedCount ?? 0
+
+    let summaryText = localeStore.t(
+      `Đã thu hồi ${revoked}/${totalInBatch} mã trong lô ${data?.batchId || cleanBatchId}.`,
+      `Revoked ${revoked}/${totalInBatch} ticket(s) in batch ${data?.batchId || cleanBatchId}.`
+    )
+    const skippedParts: string[] = []
+    if (skippedRedeemed > 0) {
+      skippedParts.push(localeStore.t(`${skippedRedeemed} đã sử dụng (giữ nguyên)`, `${skippedRedeemed} redeemed (untouched)`))
+    }
+    if (skippedAlreadyRevoked > 0) {
+      skippedParts.push(localeStore.t(`${skippedAlreadyRevoked} đã thu hồi trước đó`, `${skippedAlreadyRevoked} already revoked`))
+    }
+    if (skippedParts.length > 0) {
+      summaryText += ` (${skippedParts.join(', ')}).`
+    }
+
+    isBatchRevokeModalOpen.value = false
+    clearSelection()
+    showToast(summaryText, 'success')
+    await loadTickets()
+  } catch (err: any) {
+    const code = getErrorCode(err)
+    const status = err?.status ?? err?.response?.status
+    if (code === API_ERROR_CODES.TICKET_BATCH_NO_REVOCABLE || status === 409) {
+      batchRevokeError.value = getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Toàn bộ mã trong lô này đã được sử dụng (REDEEMED) hoặc đã thu hồi trước đó.',
+        'All tickets in this batch have already been redeemed or revoked.'
+      )
+      await loadTickets()
+    } else if (code === API_ERROR_CODES.TICKET_BATCH_NOT_FOUND || status === 404) {
+      batchRevokeError.value = getApiErrorMessage(
+        err,
+        localeStore.locale,
+        `Không tìm thấy lô mã '${cleanBatchId}'. Vui lòng kiểm tra lại Batch ID.`,
+        `Ticket batch '${cleanBatchId}' was not found. Please check the Batch ID.`
+      )
+    } else {
+      batchRevokeError.value = getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể thu hồi lô mã quà tặng. Vui lòng thử lại.',
+        'Failed to revoke ticket batch. Please try again.'
+      )
+    }
+  } finally {
+    isBatchRevoking.value = false
+  }
 }
 
 const confirmRevokeTicket = async () => {
@@ -385,6 +621,14 @@ const summaryCards = computed(() => [
         </button>
 
         <button
+          @click="openBatchRevokeModal()"
+          class="px-3 py-1.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-600/40 text-rose-300 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+        >
+          <Layers class="w-3.5 h-3.5" />
+          <span>{{ localeStore.t('Thu Hồi Theo Lô', 'Revoke Batch') }}</span>
+        </button>
+
+        <button
           @click="openGenerateModal"
           class="px-3.5 py-1.5 rounded bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 hover:bg-amber-300 transition shadow-md shadow-amber-400/20 cursor-pointer"
         >
@@ -456,11 +700,68 @@ const summaryCards = computed(() => [
         </div>
       </div>
 
+      <!-- Bulk Action Bar (hiện khi đã chọn >= 1 mã có thể thu hồi) -->
+      <div
+        v-if="selectedTicketIds.length > 0"
+        class="px-4 sm:px-5 py-2.5 bg-rose-950/35 border-b border-rose-500/35 flex flex-wrap items-center justify-between gap-3 text-xs font-mono"
+      >
+        <div class="flex items-center gap-2 text-rose-200">
+          <span class="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-300 font-bold">
+            {{ selectedTicketIds.length }}
+          </span>
+          <span>
+            {{
+              localeStore.t(
+                `Đã chọn ${selectedTicketIds.length} mã có thể thu hồi`,
+                `${selectedTicketIds.length} revocable ticket(s) selected`
+              )
+            }}
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="clearSelection"
+            class="px-3 py-1.5 rounded bg-[#181d28] hover:bg-[#262c3b] border border-[#262c3b] text-zinc-300 hover:text-white transition cursor-pointer"
+          >
+            {{ localeStore.t('Bỏ chọn', 'Clear Selection') }}
+          </button>
+
+          <button
+            type="button"
+            @click="openBulkRevokeModal"
+            class="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold transition shadow-md shadow-rose-900/40 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Ban class="w-3.5 h-3.5" />
+            <span>
+              {{
+                localeStore.t(
+                  `Thu hồi đã chọn (${selectedTicketIds.length})`,
+                  `Revoke Selected (${selectedTicketIds.length})`
+                )
+              }}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <!-- Data Table -->
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs text-zinc-300 border-collapse">
           <thead class="bg-[#141822] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
             <tr>
+              <th class="py-3.5 pl-4 pr-2 w-10">
+                <input
+                  type="checkbox"
+                  :checked="isAllRevocableSelected"
+                  :indeterminate.prop="isSomeRevocableSelected"
+                  :disabled="isLoading || revocableTicketsOnPage.length === 0"
+                  @change="toggleSelectAllOnPage"
+                  class="w-4 h-4 rounded border-[#333c4f] bg-[#181d28] accent-amber-400 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  :title="localeStore.t('Chọn tất cả mã có thể thu hồi trên trang hiện tại', 'Select all revocable tickets on this page')"
+                />
+              </th>
               <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Mã Gift Code', 'Ticket Code') }}</th>
               <th class="py-3.5 px-3 font-semibold text-center">{{ localeStore.t('Trạng Thái', 'Status') }}</th>
               <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Nhân Vật Đã Đổi', 'Redeemed Skin') }}</th>
@@ -473,7 +774,7 @@ const summaryCards = computed(() => [
 
           <tbody class="divide-y divide-[#1c2230]">
             <tr v-if="isLoading">
-              <td colspan="7" class="py-12">
+              <td colspan="8" class="py-12">
                 <DataLoading
                   mode="admin"
                   size="md"
@@ -488,8 +789,27 @@ const summaryCards = computed(() => [
               <tr
                 v-for="item in tickets"
                 :key="item.id"
-                class="hover:bg-[#151922] transition-colors"
+                :class="[
+                  'hover:bg-[#151922] transition-colors',
+                  isTicketSelected(item.id) ? 'bg-rose-950/15' : ''
+                ]"
               >
+                <!-- Row Select Checkbox (ONLY enabled for AVAILABLE / CLAIMED) -->
+                <td class="py-3 pl-4 pr-2 w-10">
+                  <input
+                    type="checkbox"
+                    :checked="isTicketSelected(item.id)"
+                    :disabled="!canRevoke(item)"
+                    @change="toggleSelectTicket(item)"
+                    class="w-4 h-4 rounded border-[#333c4f] bg-[#181d28] accent-amber-400 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
+                    :title="
+                      canRevoke(item)
+                        ? localeStore.t('Chọn mã này để thu hồi hàng loạt', 'Select ticket for bulk revoke')
+                        : localeStore.t('Mã đã sử dụng hoặc đã thu hồi không thể chọn', 'Redeemed or already revoked tickets cannot be selected')
+                    "
+                  />
+                </td>
+
                 <!-- Code + Copy -->
                 <td class="py-3 px-4 whitespace-nowrap">
                   <div class="flex items-center gap-2">
@@ -563,9 +883,20 @@ const summaryCards = computed(() => [
                 </td>
 
                 <!-- Batch & Note -->
-                <td class="py-3 px-3 max-w-[200px]">
-                  <div v-if="item.batchId" class="font-mono text-[10px] text-zinc-400 truncate" :title="item.batchId">
-                    {{ item.batchId }}
+                <td class="py-3 px-3 max-w-[230px]">
+                  <div v-if="item.batchId" class="flex items-center gap-1.5">
+                    <span class="font-mono text-[10px] text-zinc-400 truncate" :title="item.batchId">
+                      {{ item.batchId }}
+                    </span>
+                    <button
+                      type="button"
+                      @click="openBatchRevokeModal(item.batchId)"
+                      class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-950/50 hover:bg-rose-900/70 border border-rose-600/30 text-rose-300 text-[10px] font-mono transition cursor-pointer"
+                      :title="localeStore.t(`Thu hồi toàn bộ mã chưa dùng của lô ${item.batchId}`, `Revoke all unused tickets in batch ${item.batchId}`)"
+                    >
+                      <Layers class="w-2.5 h-2.5" />
+                      <span>{{ localeStore.t('Thu hồi lô', 'Batch') }}</span>
+                    </button>
                   </div>
                   <div v-if="item.note" class="text-[11px] text-zinc-300 truncate mt-0.5" :title="item.note">
                     {{ item.note }}
@@ -592,7 +923,7 @@ const summaryCards = computed(() => [
               </tr>
 
               <tr v-if="tickets.length === 0">
-                <td colspan="7" class="py-12 text-center text-zinc-500 font-mono text-sm">
+                <td colspan="8" class="py-12 text-center text-zinc-500 font-mono text-sm">
                   <AlertTriangle class="w-8 h-8 text-zinc-600 mx-auto mb-2" />
                   {{ localeStore.t('Chưa có mã quà tặng nào khớp bộ lọc.', 'No reward tickets match the current filter.') }}
                 </td>
@@ -800,7 +1131,7 @@ const summaryCards = computed(() => [
       </div>
     </div>
 
-    <!-- Modal 3: Confirm Revoke -->
+    <!-- Modal 3: Confirm Single Revoke -->
     <AdminConfirmModal
       :is-open="!!ticketPendingRevoke"
       :is-loading="isRevoking"
@@ -813,6 +1144,229 @@ const summaryCards = computed(() => [
       @close="ticketPendingRevoke = null"
       @confirm="confirmRevokeTicket"
     />
+
+    <!-- Modal 4: Confirm Bulk Revoke (Multi-select) -->
+    <div
+      v-if="isBulkRevokeModalOpen"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+    >
+      <div class="bg-[#11141c] border border-rose-500/40 rounded-lg max-w-lg w-full shadow-2xl overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-[#222732] flex items-center justify-between bg-[#151922]">
+          <h3 class="font-bold text-rose-300 text-base flex items-center gap-2">
+            <Ban class="w-5 h-5 text-rose-400" />
+            <span>{{ localeStore.t(`XÁC NHẬN THU HỒI ${selectedTicketIds.length} MÃ ĐÃ CHỌN`, `CONFIRM BULK REVOKE (${selectedTicketIds.length})`) }}</span>
+          </h3>
+          <button
+            type="button"
+            :disabled="isBulkRevoking"
+            @click="isBulkRevokeModalOpen = false"
+            class="p-1 text-zinc-400 hover:text-white rounded cursor-pointer disabled:opacity-40"
+          >
+            <X class="w-5 h-5" />
+          </button>
+        </div>
+
+        <form @submit.prevent="confirmBulkRevoke" class="p-5 space-y-4 text-xs">
+          <div v-if="bulkRevokeError" class="p-3 bg-red-950/60 border border-red-700/50 rounded text-red-300 flex items-center gap-2">
+            <AlertCircle class="w-4 h-4 shrink-0" />
+            <span>{{ bulkRevokeError }}</span>
+          </div>
+
+          <div class="p-3 rounded bg-amber-950/40 border border-amber-500/35 text-amber-200 font-mono text-[11px] leading-relaxed flex items-start gap-2">
+            <AlertTriangle class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              {{
+                localeStore.t(
+                  'Chỉ thu hồi các mã Sẵn sàng (AVAILABLE) và Đã nhặt (CLAIMED). Các mã Đã sử dụng (REDEEMED) sẽ không bị ảnh hưởng.',
+                  'Only AVAILABLE and CLAIMED tickets will be revoked. REDEEMED tickets will remain untouched.'
+                )
+              }}
+            </span>
+          </div>
+
+          <!-- Danh sách tóm tắt các mã đang chọn -->
+          <div class="space-y-1.5">
+            <div class="font-mono uppercase text-[10px] text-zinc-400">
+              {{ localeStore.t('Các mã đã chọn:', 'Selected ticket codes:') }}
+            </div>
+            <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2.5 rounded bg-[#0c0e14] border border-[#222732] font-mono text-[11px]">
+              <span
+                v-for="t in selectedTicketsOnPage.slice(0, 12)"
+                :key="t.id"
+                class="px-2 py-0.5 rounded bg-[#181d28] border border-[#262c3b] text-amber-300 font-bold"
+              >
+                {{ t.code }}
+              </span>
+              <span
+                v-if="selectedTicketIds.length > 12"
+                class="px-2 py-0.5 rounded bg-[#181d28] text-zinc-400"
+              >
+                +{{ selectedTicketIds.length - 12 }} {{ localeStore.t('mã khác', 'more') }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Lý do (Tùy chọn) -->
+          <div>
+            <label class="block font-mono uppercase text-zinc-400 mb-1.5">
+              {{ localeStore.t('Lý Do Thu Hồi (Tùy chọn, tối đa 200 ký tự)', 'Revocation Reason (Optional, max 200 chars)') }}
+            </label>
+            <input
+              v-model="bulkRevokeReason"
+              type="text"
+              maxlength="200"
+              :placeholder="localeStore.t('VD: Hủy mã phát dư sự kiện...', 'e.g. Revoking excess event codes...')"
+              class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 focus:border-amber-400 focus:outline-none"
+            />
+          </div>
+
+          <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-[#222732]">
+            <button
+              type="button"
+              :disabled="isBulkRevoking"
+              @click="isBulkRevokeModalOpen = false"
+              class="px-4 py-2 rounded font-mono text-zinc-300 bg-[#1c2230] hover:bg-[#262c3b] transition cursor-pointer disabled:opacity-50"
+            >
+              {{ localeStore.t('Hủy Bỏ', 'Cancel') }}
+            </button>
+            <button
+              type="submit"
+              :disabled="isBulkRevoking"
+              class="px-5 py-2 rounded font-mono font-bold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <Ban class="w-3.5 h-3.5" />
+              <span>
+                {{
+                  isBulkRevoking
+                    ? localeStore.t('Đang thu hồi...', 'Revoking...')
+                    : localeStore.t(`Xác Nhận Thu Hồi (${selectedTicketIds.length})`, `Confirm Revoke (${selectedTicketIds.length})`)
+                }}
+              </span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal 5: Batch Revoke Modal (by batchId) -->
+    <div
+      v-if="isBatchRevokeModalOpen"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+    >
+      <div class="bg-[#11141c] border border-rose-500/40 rounded-lg max-w-lg w-full shadow-2xl overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-[#222732] flex items-center justify-between bg-[#151922]">
+          <h3 class="font-bold text-rose-300 text-base flex items-center gap-2">
+            <Layers class="w-5 h-5 text-rose-400" />
+            <span>{{ localeStore.t('THU HỒI TOÀN BỘ MÃ THEO LÔ (BATCH)', 'REVOKE TICKET BATCH') }}</span>
+          </h3>
+          <button
+            type="button"
+            :disabled="isBatchRevoking"
+            @click="isBatchRevokeModalOpen = false"
+            class="p-1 text-zinc-400 hover:text-white rounded cursor-pointer disabled:opacity-40"
+          >
+            <X class="w-5 h-5" />
+          </button>
+        </div>
+
+        <form @submit.prevent="confirmBatchRevoke" class="p-5 space-y-4 text-xs">
+          <div v-if="batchRevokeError" class="p-3 bg-red-950/60 border border-red-700/50 rounded text-red-300 flex items-center gap-2">
+            <AlertCircle class="w-4 h-4 shrink-0" />
+            <span>{{ batchRevokeError }}</span>
+          </div>
+
+          <!-- Chọn nhanh Batch từ trang hiện tại -->
+          <div v-if="availableBatchesOnPage.length > 0" class="space-y-1.5">
+            <div class="font-mono uppercase text-[10px] text-zinc-400">
+              {{ localeStore.t('Chọn nhanh từ các lô đang hiển thị:', 'Quick-pick from visible batches:') }}
+            </div>
+            <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+              <button
+                v-for="b in availableBatchesOnPage"
+                :key="b.batchId"
+                type="button"
+                @click="batchRevokeId = b.batchId"
+                :class="[
+                  'px-2.5 py-1 rounded border font-mono text-[11px] transition cursor-pointer flex items-center gap-1.5',
+                  batchRevokeId === b.batchId
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-bold'
+                    : 'bg-[#181d28] border-[#262c3b] text-zinc-300 hover:border-zinc-500'
+                ]"
+                :title="b.note || b.batchId"
+              >
+                <span>{{ b.batchId }}</span>
+                <span class="text-[10px] text-zinc-500">({{ b.revocableVisible }}/{{ b.totalVisible }})</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Nhập trực tiếp Batch ID -->
+          <div>
+            <label class="block font-mono uppercase text-zinc-400 mb-1.5">
+              {{ localeStore.t('Mã Lô (Batch ID) *', 'Batch ID *') }}
+            </label>
+            <input
+              v-model="batchRevokeId"
+              type="text"
+              required
+              :placeholder="localeStore.t('VD: BATCH-20261217073136-52X9', 'e.g. BATCH-20261217073136-52X9')"
+              class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-amber-300 font-mono font-bold focus:border-amber-400 focus:outline-none placeholder-zinc-600"
+            />
+          </div>
+
+          <!-- Lý do (Tùy chọn) -->
+          <div>
+            <label class="block font-mono uppercase text-zinc-400 mb-1.5">
+              {{ localeStore.t('Lý Do Thu Hồi (Tùy chọn, tối đa 200 ký tự)', 'Revocation Reason (Optional, max 200 chars)') }}
+            </label>
+            <input
+              v-model="batchRevokeReason"
+              type="text"
+              maxlength="200"
+              :placeholder="localeStore.t('VD: Đóng đợt phát mã sự kiện...', 'e.g. Closing event giveaway batch...')"
+              class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 focus:border-amber-400 focus:outline-none"
+            />
+          </div>
+
+          <div class="p-3 rounded bg-amber-950/40 border border-amber-500/35 text-amber-200 font-mono text-[11px] leading-relaxed flex items-start gap-2">
+            <AlertTriangle class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              {{
+                localeStore.t(
+                  'Chỉ thu hồi các mã Sẵn sàng (AVAILABLE) và Đã nhặt (CLAIMED) thuộc lô này. Các mã Đã sử dụng (REDEEMED) sẽ không bị ảnh hưởng.',
+                  'Only AVAILABLE and CLAIMED tickets in this batch will be revoked. REDEEMED tickets will remain untouched.'
+                )
+              }}
+            </span>
+          </div>
+
+          <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-[#222732]">
+            <button
+              type="button"
+              :disabled="isBatchRevoking"
+              @click="isBatchRevokeModalOpen = false"
+              class="px-4 py-2 rounded font-mono text-zinc-300 bg-[#1c2230] hover:bg-[#262c3b] transition cursor-pointer disabled:opacity-50"
+            >
+              {{ localeStore.t('Hủy Bỏ', 'Cancel') }}
+            </button>
+            <button
+              type="submit"
+              :disabled="isBatchRevoking || !batchRevokeId.trim()"
+              class="px-5 py-2 rounded font-mono font-bold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <Layers class="w-3.5 h-3.5" />
+              <span>
+                {{
+                  isBatchRevoking
+                    ? localeStore.t('Đang thu hồi lô...', 'Revoking batch...')
+                    : localeStore.t('Xác Nhận Thu Hồi Cả Lô', 'Confirm Batch Revoke')
+                }}
+              </span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 

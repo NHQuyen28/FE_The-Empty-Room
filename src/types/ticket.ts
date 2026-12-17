@@ -70,3 +70,30 @@ export interface AdminTicketsListResponse {
   summary: AdminTicketSummary
 }
 
+export interface BulkRevokeTicketsRequest {
+  ticketIds: string[]
+  reason?: string | null
+}
+
+export interface BulkRevokeTicketsResponse {
+  requestedCount: number
+  revokedCount: number
+  skippedCount: number
+  skippedRedeemedCount?: number
+  skippedAlreadyRevokedCount?: number
+  notFoundCount?: number
+}
+
+export interface BatchRevokeTicketsRequest {
+  batchId: string
+  reason?: string | null
+}
+
+export interface BatchRevokeTicketsResponse {
+  batchId: string
+  totalInBatch: number
+  revokedCount: number
+  skippedRedeemedCount?: number
+  skippedAlreadyRevokedCount?: number
+}
+

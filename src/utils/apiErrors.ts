@@ -27,6 +27,9 @@ export const API_ERROR_CODES = {
   ITEM_ALREADY_OWNED: 'ITEM_ALREADY_OWNED',
   TICKET_ALREADY_TERMINAL: 'TICKET_ALREADY_TERMINAL',
   TICKET_INVALID_QUANTITY: 'TICKET_INVALID_QUANTITY',
+  TICKET_BULK_INVALID: 'TICKET_BULK_INVALID',
+  TICKET_BATCH_NOT_FOUND: 'TICKET_BATCH_NOT_FOUND',
+  TICKET_BATCH_NO_REVOCABLE: 'TICKET_BATCH_NO_REVOCABLE',
   USER_NOT_FOUND: 'USER_NOT_FOUND'
 } as const
 
@@ -134,6 +137,18 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
   [API_ERROR_CODES.TICKET_INVALID_QUANTITY]: {
     vi: 'Số lượng mã tạo mỗi lần phải từ 1 đến 500.',
     en: 'Ticket generation quantity must be between 1 and 500.'
+  },
+  [API_ERROR_CODES.TICKET_BULK_INVALID]: {
+    vi: 'Danh sách mã chọn thu hồi không hợp lệ (cần từ 1 đến 500 mã mỗi lần).',
+    en: 'Invalid ticket selection (must contain between 1 and 500 ticket IDs).'
+  },
+  [API_ERROR_CODES.TICKET_BATCH_NOT_FOUND]: {
+    vi: 'Không tìm thấy lô mã quà tặng nào khớp với Batch ID đã nhập.',
+    en: 'No ticket batch found matching the provided Batch ID.'
+  },
+  [API_ERROR_CODES.TICKET_BATCH_NO_REVOCABLE]: {
+    vi: 'Toàn bộ mã trong lô này đã được sử dụng (REDEEMED) hoặc đã thu hồi trước đó nên không còn mã nào có thể thu hồi.',
+    en: 'All tickets in this batch have already been redeemed or revoked; none are revocable.'
   },
   [API_ERROR_CODES.RECONCILIATION_NOT_FOUND]: {
     vi: 'Không tìm thấy bản ghi đối soát này.',
