@@ -10,12 +10,11 @@ export interface MyTicketKeyResponse {
   status: 'HAS_UNUSED_KEY' | 'NO_KEY' | string
   code?: string | null
   claimedAt?: string | null
-  targetItemKey?: string | null
 }
 
 export interface RedeemTicketRequest {
   code: string
-  itemKey?: string | null
+  itemKey: string
 }
 
 export interface RedeemTicketResponse {
@@ -27,14 +26,12 @@ export interface RedeemTicketResponse {
 
 export interface GenerateTicketsRequest {
   quantity: number
-  targetItemKey?: string | null
   note?: string | null
 }
 
 export interface GenerateTicketsResponse {
   quantity: number
   batchId: string
-  targetItemKey?: string | null
   note?: string | null
   codes: string[]
 }
@@ -43,7 +40,6 @@ export interface AdminTicketItem {
   id: string
   code: string
   status: RewardTicketStatus | string
-  targetItemKey?: string | null
   batchId?: string | null
   note?: string | null
   createdByAdminId: string

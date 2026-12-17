@@ -23,7 +23,6 @@ export const API_ERROR_CODES = {
   TICKET_NOT_FOUND: 'TICKET_NOT_FOUND',
   TICKET_ALREADY_USED: 'TICKET_ALREADY_USED',
   TICKET_REVOKED: 'TICKET_REVOKED',
-  TICKET_ITEM_MISMATCH: 'TICKET_ITEM_MISMATCH',
   SKIN_NOT_AVAILABLE: 'SKIN_NOT_AVAILABLE',
   ITEM_ALREADY_OWNED: 'ITEM_ALREADY_OWNED',
   TICKET_ALREADY_TERMINAL: 'TICKET_ALREADY_TERMINAL',
@@ -119,10 +118,6 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
   [API_ERROR_CODES.TICKET_REVOKED]: {
     vi: 'Mã quà tặng này đã bị quản trị viên thu hồi và không còn hiệu lực.',
     en: 'This gift code has been revoked by an administrator and is no longer valid.'
-  },
-  [API_ERROR_CODES.TICKET_ITEM_MISMATCH]: {
-    vi: 'Mã quà tặng này chỉ áp dụng cho đúng trang phục được chỉ định.',
-    en: 'This gift code is restricted to a specific target skin.'
   },
   [API_ERROR_CODES.SKIN_NOT_AVAILABLE]: {
     vi: 'Trang phục đã chọn không tồn tại, đang tạm ẩn hoặc là trang phục mặc định không thể đổi.',

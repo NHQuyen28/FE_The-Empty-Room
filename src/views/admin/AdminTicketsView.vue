@@ -21,7 +21,6 @@ import type {
   AdminTicketSummary,
   GenerateTicketsResponse
 } from '../../types/ticket'
-import type { AdminStoreItem } from '../../types/admin'
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
 import { formatDate } from '../../utils/formatters'
@@ -134,29 +133,14 @@ const goToPage = (page: number) => {
   }
 }
 
-// Active skins for Generate Modal dropdown (exclude default character 'kane')
-const activeSkins = ref<AdminStoreItem[]>([])
-const loadActiveSkins = async () => {
-  try {
-    const res = await adminService.getAdminSkins({ status: 'active', page: 1, limit: 100 })
-    activeSkins.value = (res.data?.items || []).filter(
-      s => s.status === 'active' && (s.itemKey || '').toLowerCase() !== 'kane'
-    )
-  } catch {
-    activeSkins.value = []
-  }
-}
-
 onMounted(() => {
   loadTickets()
-  loadActiveSkins()
 })
 
 // Generate Modal
 const isGenerateModalOpen = ref(false)
 const generateForm = ref({
   quantity: 10,
-  targetItemKey: '',
   note: ''
 })
 const generateError = ref('')
@@ -164,12 +148,9 @@ const isGenerating = ref(false)
 const generatedBatch = ref<GenerateTicketsResponse | null>(null)
 
 const openGenerateModal = () => {
-  generateForm.value = { quantity: 10, targetItemKey: '', note: '' }
+  generateForm.value = { quantity: 10, note: '' }
   generateError.value = ''
   isGenerateModalOpen.value = true
-  if (activeSkins.value.length === 0) {
-    void loadActiveSkins()
-  }
 }
 
 const submitGenerate = async () => {
@@ -191,7 +172,6 @@ const submitGenerate = async () => {
   try {
     const res = await adminService.generateTickets({
       quantity: qty,
-      targetItemKey: generateForm.value.targetItemKey.trim() || null,
       note: generateForm.value.note.trim() || null
     })
     isGenerateModalOpen.value = false
@@ -221,10 +201,9 @@ const downloadGeneratedCodes = (ext: 'txt' | 'csv') => {
   const batch = generatedBatch.value
   let content = ''
   if (ext === 'csv') {
-    const header = 'Code,BatchId,TargetItemKey,Note\n'
+    const header = 'Code,BatchId,Note\n'
     const safeNote = `"${(batch.note || '').replace(/"/g, '""')}"`
-    const target = batch.targetItemKey || 'ANY_ACTIVE_SKIN'
-    content = '\uFEFF' + header + batch.codes.map(c => `${c},${batch.batchId},${target},${safeNote}`).join('\n')
+    content = '\uFEFF' + header + batch.codes.map(c => `${c},${batch.batchId},${safeNote}`).join('\n')
   } else {
     content = batch.codes.join('\n')
   }
@@ -385,10 +364,15 @@ const summaryCards = computed(() => [
 
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#222732]">
-      <h1 class="text-xl sm:text-2xl font-bold tracking-wider text-white uppercase flex items-center gap-2.5">
-        <Ticket class="w-6 h-6 text-amber-400" />
-        <span>{{ localeStore.t('KHO MÃ QUÀ TẶNG (REWARD TICKETS)', 'REWARD TICKETS VAULT') }}</span>
-      </h1>
+      <div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-wider text-white uppercase flex items-center gap-2.5">
+          <Ticket class="w-6 h-6 text-amber-400" />
+          <span>{{ localeStore.t('KHO MÃ QUÀ TẶNG (REWARD TICKETS)', 'REWARD TICKETS VAULT') }}</span>
+        </h1>
+        <p class="text-xs font-mono text-zinc-400 mt-1">
+          {{ localeStore.t('Vé quà tặng dùng chung — người chơi tự chọn đổi bất kỳ nhân vật nào đang mở bán trong Cửa hàng.', 'Universal reward tickets — players can redeem any active character skin in the Store.') }}
+        </p>
+      </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
         <button
@@ -479,7 +463,7 @@ const summaryCards = computed(() => [
             <tr>
               <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Mã Gift Code', 'Ticket Code') }}</th>
               <th class="py-3.5 px-3 font-semibold text-center">{{ localeStore.t('Trạng Thái', 'Status') }}</th>
-              <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Skin Chỉ Định / Đã Đổi', 'Target / Redeemed Skin') }}</th>
+              <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Nhân Vật Đã Đổi', 'Redeemed Skin') }}</th>
               <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Người Nhặt (Claimed)', 'Claimed By') }}</th>
               <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Người Dùng (Redeemed)', 'Redeemed By') }}</th>
               <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Lô / Ghi Chú', 'Batch / Note') }}</th>
@@ -538,17 +522,12 @@ const summaryCards = computed(() => [
                   </span>
                 </td>
 
-                <!-- Target / Redeemed Skin -->
+                <!-- Redeemed Skin -->
                 <td class="py-3 px-3 whitespace-nowrap font-mono">
-                  <div class="text-zinc-200">
-                    <span class="text-zinc-500">{{ localeStore.t('Chỉ định:', 'Target:') }}</span>
-                    <span class="ml-1" :class="item.targetItemKey ? 'text-amber-300 font-semibold' : 'text-zinc-400'">
-                      {{ item.targetItemKey || localeStore.t('Tất cả Skin active', 'Any active skin') }}
-                    </span>
-                  </div>
-                  <div v-if="item.redeemedItemKey" class="text-[11px] text-emerald-400 mt-0.5">
-                    {{ localeStore.t('Đã đổi:', 'Redeemed:') }} <strong>{{ item.redeemedItemKey }}</strong>
-                  </div>
+                  <span v-if="item.redeemedItemKey" class="inline-flex items-center px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-semibold text-[11px]">
+                    {{ item.redeemedItemKey }}
+                  </span>
+                  <span v-else class="text-zinc-600">--</span>
                 </td>
 
                 <!-- Claimed Info -->
@@ -690,24 +669,8 @@ const summaryCards = computed(() => [
               required
               class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-amber-400 font-mono font-bold focus:border-amber-400 focus:outline-none"
             />
-          </div>
-
-          <!-- Target Skin -->
-          <div>
-            <label class="block font-mono uppercase text-zinc-400 mb-1.5">
-              {{ localeStore.t('Skin Chỉ Định (Tùy chọn)', 'Target Skin (Optional)') }}
-            </label>
-            <select
-              v-model="generateForm.targetItemKey"
-              class="w-full bg-[#181d28] border border-[#262c3b] rounded p-2.5 text-zinc-200 focus:border-amber-400 focus:outline-none"
-            >
-              <option value="">{{ localeStore.t('— Tự do chọn mọi Skin đang mở bán (trừ kane) —', '— Any active skin in Store (excl. kane) —') }}</option>
-              <option v-for="skin in activeSkins" :key="skin.id" :value="skin.itemKey">
-                {{ skin.name }} ({{ skin.itemKey }})
-              </option>
-            </select>
-            <p class="text-[11px] text-zinc-500 font-mono mt-1">
-              {{ localeStore.t('Nhân vật mặc định "kane" đã được loại trừ theo quy tắc hệ thống.', 'Default character "kane" is excluded per system rules.') }}
+            <p class="text-[11px] text-zinc-500 font-mono mt-1.5">
+              {{ localeStore.t('Mọi mã tạo ra dùng được cho tất cả nhân vật đang mở bán trong Cửa hàng (trừ nhân vật mặc định "kane").', 'All generated codes can be redeemed for any active skin in the Store (excluding default character "kane").') }}
             </p>
           </div>
 
@@ -763,7 +726,7 @@ const summaryCards = computed(() => [
             </h3>
             <p class="text-[11px] font-mono text-zinc-400 mt-0.5">
               Batch ID: <strong class="text-amber-300">{{ generatedBatch.batchId }}</strong>
-              <span v-if="generatedBatch.targetItemKey"> • Skin: <strong class="text-white">{{ generatedBatch.targetItemKey }}</strong></span>
+              <span> • {{ localeStore.t('Áp dụng cho mọi nhân vật đang mở bán', 'Redeemable for any active Store skin') }}</span>
             </p>
           </div>
           <button

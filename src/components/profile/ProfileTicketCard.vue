@@ -136,9 +136,9 @@ const handleRedeemed = async (result: RedeemTicketResponse) => {
             {{ localeStore.t('Nhận lúc:', 'Claimed at:') }} <strong class="text-gray-200">{{ formatDate(myKey.claimedAt, '--') }}</strong>
           </span>
           <span>
-            {{ localeStore.t('Phạm vi áp dụng:', 'Applicable skin:') }}
+            {{ localeStore.t('Áp dụng:', 'Redeemable for:') }}
             <strong class="text-backrooms-yellow">
-              {{ myKey.targetItemKey || localeStore.t('Bất kỳ trang phục mở bán', 'Any active store skin') }}
+              {{ localeStore.t('Tự chọn bất kỳ nhân vật đang mở bán trong Cửa hàng', 'Any active character skin in the Store') }}
             </strong>
           </span>
         </div>

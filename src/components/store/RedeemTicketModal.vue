@@ -18,6 +18,7 @@ const props = defineProps<{
   skins: StoreItem[]
   myKey?: MyTicketKeyResponse | null
   initialCode?: string
+  initialItemKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -52,32 +53,17 @@ const eligibleSkins = computed(() =>
   })
 )
 
-const lockedTargetItemKey = computed(() => {
-  const held = props.myKey
-  if (!held?.hasKey || !held.code || !held.targetItemKey) return null
-  if (codeInput.value.trim().toUpperCase() === held.code.trim().toUpperCase()) {
-    return held.targetItemKey.trim().toLowerCase()
-  }
-  return null
-})
-
-const lockedTargetSkin = computed(() => {
-  if (!lockedTargetItemKey.value) return null
-  return (
-    localizedSkins.value.find(s => (s.itemKey || '').trim().toLowerCase() === lockedTargetItemKey.value) || null
-  )
-})
-
 const resetModalState = () => {
   errorMessage.value = ''
   redeemedResult.value = null
   const seedCode = props.initialCode || (props.myKey?.hasKey && props.myKey.code ? props.myKey.code : '')
   codeInput.value = seedCode
-  if (props.myKey?.hasKey && props.myKey.targetItemKey && seedCode === props.myKey.code) {
-    selectedItemKey.value = props.myKey.targetItemKey.trim().toLowerCase()
-  } else {
-    selectedItemKey.value = eligibleSkins.value[0]?.itemKey || ''
-  }
+
+  const requestedKey = (props.initialItemKey || '').trim().toLowerCase()
+  const matchedRequested = requestedKey
+    ? eligibleSkins.value.find(s => (s.itemKey || '').trim().toLowerCase() === requestedKey)
+    : null
+  selectedItemKey.value = matchedRequested?.itemKey || eligibleSkins.value[0]?.itemKey || ''
 }
 
 watch(
@@ -89,18 +75,9 @@ watch(
   }
 )
 
-watch(lockedTargetItemKey, (locked) => {
-  if (locked) {
-    selectedItemKey.value = locked
-  }
-})
-
 const useHeldKey = () => {
   if (!props.myKey?.code) return
   codeInput.value = props.myKey.code
-  if (props.myKey.targetItemKey) {
-    selectedItemKey.value = props.myKey.targetItemKey.trim().toLowerCase()
-  }
 }
 
 const copyHeldCode = async () => {
@@ -129,8 +106,8 @@ const handleRedeem = async () => {
     return
   }
 
-  const chosenItemKey = lockedTargetItemKey.value || selectedItemKey.value.trim()
-  if (!chosenItemKey && !lockedTargetItemKey.value) {
+  const chosenItemKey = selectedItemKey.value.trim()
+  if (!chosenItemKey) {
     errorMessage.value = localeStore.t(
       'Vui lòng chọn trang phục bạn muốn đổi.',
       'Please select a character skin to redeem.'
@@ -142,7 +119,7 @@ const handleRedeem = async () => {
   try {
     const res = await ticketService.redeemTicket({
       code: cleanCode,
-      itemKey: chosenItemKey || undefined
+      itemKey: chosenItemKey
     })
 
     if (res.data) {
@@ -179,7 +156,7 @@ const redeemedSkinName = computed(() => {
   <RetroModal
     :is-open="isOpen"
     :title="localeStore.t('ĐỔI MÃ QUÀ TẶNG NHẬN TRANG PHỤC', 'REDEEM REWARD TICKET')"
-    :subtitle="localeStore.t('Nhập mã XXXX-XXXX để mở khóa trang phục miễn phí vào tủ đồ tài khoản', 'Enter your XXXX-XXXX gift code to permanently unlock a character skin')"
+    :subtitle="localeStore.t('Nhập mã XXXX-XXXX và tự chọn bất kỳ trang phục đang mở bán nào bạn chưa sở hữu', 'Enter your XXXX-XXXX gift code and pick any active unowned character skin')"
     max-width="max-w-[94vw] sm:max-w-lg md:max-w-xl"
     @close="emit('close')"
   >
@@ -270,44 +247,13 @@ const redeemedSkinName = computed(() => {
           </div>
         </div>
 
-        <!-- Chọn trang phục (Khóa cứng nếu mã có targetItemKey, hoặc cho chọn skin active chưa sở hữu) -->
+        <!-- Chọn trang phục tự do trong các skin active chưa sở hữu -->
         <div class="space-y-2">
           <label class="block text-gray-300 uppercase font-bold">
-            {{
-              lockedTargetItemKey
-                ? localeStore.t('TRANG PHỤC CHỈ ĐỊNH THEO MÃ:', 'TARGET SKIN LOCKED BY CODE:')
-                : localeStore.t('CHỌN TRANG PHỤC MUỐN ĐỔI *:', 'SELECT SKIN TO UNLOCK *:')
-            }}
+            {{ localeStore.t('CHỌN NHÂN VẬT MUỐN ĐỔI *:', 'SELECT CHARACTER SKIN TO UNLOCK *:') }}
           </label>
 
-          <!-- Trường hợp mã chỉ định sẵn targetItemKey -->
-          <div
-            v-if="lockedTargetItemKey"
-            class="p-3 border border-backrooms-yellow bg-black/60 flex items-center gap-3"
-          >
-            <div class="w-12 h-16 bg-black border border-backrooms-border overflow-hidden shrink-0 flex items-center justify-center">
-              <img
-                v-if="lockedTargetSkin && getSkinDefaultImage(lockedTargetSkin)"
-                :src="getSkinDefaultImage(lockedTargetSkin)"
-                :alt="lockedTargetSkin.name"
-                class="w-full h-full object-cover"
-                @error="handleSkinImageError"
-              />
-              <Ticket v-else class="w-5 h-5 text-backrooms-yellow" />
-            </div>
-            <div class="min-w-0">
-              <div class="text-sm font-bold text-white truncate">
-                {{ lockedTargetSkin?.name || lockedTargetItemKey }}
-              </div>
-              <div class="text-[11px] text-backrooms-yellow font-mono">{{ lockedTargetItemKey }}</div>
-              <div class="text-[10px] text-gray-400 mt-0.5">
-                {{ localeStore.t('Mã này chỉ áp dụng đổi trang phục trên.', 'This ticket is bound to this skin.') }}
-              </div>
-            </div>
-          </div>
-
-          <!-- Trường hợp chọn tự do trong các skin active chưa sở hữu -->
-          <div v-else-if="eligibleSkins.length > 0" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto retro-scrollbar pr-1">
+          <div v-if="eligibleSkins.length > 0" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto retro-scrollbar pr-1">
             <button
               v-for="skin in eligibleSkins"
               :key="skin.itemKey"
@@ -359,7 +305,7 @@ const redeemedSkinName = computed(() => {
           </button>
           <button
             type="submit"
-            :disabled="isSubmitting || (!lockedTargetItemKey && eligibleSkins.length === 0)"
+            :disabled="isSubmitting || eligibleSkins.length === 0"
             class="px-4 py-2 bg-backrooms-yellow hover:bg-white text-black font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
