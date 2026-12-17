@@ -883,20 +883,9 @@ const summaryCards = computed(() => [
                 </td>
 
                 <!-- Batch & Note -->
-                <td class="py-3 px-3 max-w-[230px]">
-                  <div v-if="item.batchId" class="flex items-center gap-1.5">
-                    <span class="font-mono text-[10px] text-zinc-400 truncate" :title="item.batchId">
-                      {{ item.batchId }}
-                    </span>
-                    <button
-                      type="button"
-                      @click="openBatchRevokeModal(item.batchId)"
-                      class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-950/50 hover:bg-rose-900/70 border border-rose-600/30 text-rose-300 text-[10px] font-mono transition cursor-pointer"
-                      :title="localeStore.t(`Thu hồi toàn bộ mã chưa dùng của lô ${item.batchId}`, `Revoke all unused tickets in batch ${item.batchId}`)"
-                    >
-                      <Layers class="w-2.5 h-2.5" />
-                      <span>{{ localeStore.t('Thu hồi lô', 'Batch') }}</span>
-                    </button>
+                <td class="py-3 px-3 max-w-[200px]">
+                  <div v-if="item.batchId" class="font-mono text-[10px] text-zinc-400 truncate" :title="item.batchId">
+                    {{ item.batchId }}
                   </div>
                   <div v-if="item.note" class="text-[11px] text-zinc-300 truncate mt-0.5" :title="item.note">
                     {{ item.note }}
