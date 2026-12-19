@@ -862,6 +862,16 @@ const summaryCards = computed(() => [
                     </router-link>
                     <span v-else class="font-semibold text-white">{{ item.claimedByUsername }}</span>
                     <div class="text-[10px] font-mono text-zinc-500">{{ formatDate(item.claimedAt, '--') }}</div>
+                    <div
+                      v-if="item.lastGiftedByUsername"
+                      class="text-[10px] font-mono text-amber-300/90 mt-0.5"
+                      :title="item.lastGiftedAt ? formatDate(item.lastGiftedAt, '') : ''"
+                    >
+                      {{ localeStore.t('Tặng từ:', 'Gifted by:') }} {{ item.lastGiftedByUsername }}
+                      <span v-if="item.transferCount && item.transferCount > 1" class="text-zinc-400">
+                        (x{{ item.transferCount }})
+                      </span>
+                    </div>
                   </template>
                   <span v-else class="text-zinc-600 font-mono">--</span>
                 </td>

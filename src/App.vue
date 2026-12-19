@@ -7,12 +7,14 @@ import {
   LogIn, 
   Home, 
   Newspaper, 
-  User, 
+  User,
+  Users,
   ShieldAlert 
 } from 'lucide-vue-next'
 import { useAuthStore } from './stores/auth'
 import { useLocaleStore } from './stores/locale'
 import { usePendingPaymentStore } from './stores/pendingPayment'
+import { useFriendsStore } from './stores/friends'
 import { formatDate } from './utils/formatters'
 import { isLocalDevMode } from './utils/env'
 import { setStoredAuthUser } from './utils/authStorage'
@@ -24,14 +26,17 @@ const router = useRouter()
 const authStore = useAuthStore()
 const localeStore = useLocaleStore()
 const pendingPaymentStore = usePendingPaymentStore()
+const friendsStore = useFriendsStore()
 
 watch(
   () => [authStore.isAuthenticated, authStore.token] as const,
   ([authenticated, token]) => {
     if (authenticated && token && token !== 'demo-localhost-token') {
       void pendingPaymentStore.fetchActivePendingOrders()
+      void friendsStore.fetchRequestsSummary()
     } else {
       pendingPaymentStore.clearPendingState()
+      friendsStore.clearState()
     }
   },
   { immediate: true }
@@ -48,6 +53,7 @@ const isHandlingForbidden = ref(false)
 const onAccountBanned = (e: any) => {
   activeBanModal.value = e.detail
   pendingPaymentStore.clearPendingState()
+  friendsStore.clearState()
   if (authStore.isAuthenticated) {
     void authStore.logout({ skipApi: true })
   }
@@ -60,6 +66,7 @@ const onUnauthorized = (e: Event) => {
   const detail = (e as CustomEvent)?.detail || {}
   const wasAuthenticated = authStore.isAuthenticated
   pendingPaymentStore.clearPendingState()
+  friendsStore.clearState()
   if (wasAuthenticated) {
     void authStore.logout({ skipApi: true })
   }
@@ -93,6 +100,7 @@ const onForbidden = async () => {
 
 const onSessionSyncedLogout = () => {
   pendingPaymentStore.clearPendingState()
+  friendsStore.clearState()
   const isProtected = Boolean(route.meta?.requiresAuth || route.meta?.isAdmin)
   if (isProtected && route.path !== '/login') {
     void router.replace('/login')
@@ -165,6 +173,24 @@ const showLocalAdminShortcut = computed(() => isLocalDevMode())
             >
               <ShoppingBag class="w-4 h-4" />
               <span>{{ localeStore.t('CỬA HÀNG', 'STORE') }}</span>
+            </RouterLink>
+
+            <!-- Mục Bạn bè (chỉ hiện khi đã đăng nhập, kèm badge lời mời đang chờ) -->
+            <RouterLink
+              v-if="authStore.isAuthenticated"
+              to="/friends"
+              class="relative flex items-center gap-1.5 hover:text-backrooms-yellow transition px-2 py-1 border border-transparent hover:border-backrooms-border"
+              active-class="text-backrooms-yellow border-backrooms-border bg-backrooms-dark"
+              :title="localeStore.t('Bạn bè & Tặng mã quà tặng', 'Friends & Gift Tickets')"
+            >
+              <Users class="w-4 h-4 shrink-0" />
+              <span class="hidden md:inline">{{ localeStore.t('BẠN BÈ', 'FRIENDS') }}</span>
+              <span
+                v-if="friendsStore.incomingCount > 0"
+                class="px-1.5 py-0.5 bg-backrooms-yellow text-black text-[10px] font-mono font-extrabold leading-none"
+              >
+                {{ friendsStore.incomingCount > 99 ? '99+' : friendsStore.incomingCount }}
+              </span>
             </RouterLink>
             
             <!-- Trạng thái Đăng Nhập / Profile trên Header -->

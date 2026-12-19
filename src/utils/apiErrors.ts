@@ -30,6 +30,15 @@ export const API_ERROR_CODES = {
   TICKET_BULK_INVALID: 'TICKET_BULK_INVALID',
   TICKET_BATCH_NOT_FOUND: 'TICKET_BATCH_NOT_FOUND',
   TICKET_BATCH_NO_REVOCABLE: 'TICKET_BATCH_NO_REVOCABLE',
+  FRIEND_SELF_REQUEST: 'FRIEND_SELF_REQUEST',
+  USER_NOT_AVAILABLE: 'USER_NOT_AVAILABLE',
+  ALREADY_FRIENDS: 'ALREADY_FRIENDS',
+  FRIEND_REQUEST_ALREADY_SENT: 'FRIEND_REQUEST_ALREADY_SENT',
+  NOT_FRIENDS: 'NOT_FRIENDS',
+  TICKET_SELF_TRANSFER: 'TICKET_SELF_TRANSFER',
+  RECIPIENT_NOT_AVAILABLE: 'RECIPIENT_NOT_AVAILABLE',
+  TICKET_NOT_OWNED: 'TICKET_NOT_OWNED',
+  FRIEND_ALREADY_HAS_TICKET: 'FRIEND_ALREADY_HAS_TICKET',
   USER_NOT_FOUND: 'USER_NOT_FOUND'
 } as const
 
@@ -149,6 +158,42 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
   [API_ERROR_CODES.TICKET_BATCH_NO_REVOCABLE]: {
     vi: 'Toàn bộ mã trong lô này đã được sử dụng (REDEEMED) hoặc đã thu hồi trước đó nên không còn mã nào có thể thu hồi.',
     en: 'All tickets in this batch have already been redeemed or revoked; none are revocable.'
+  },
+  [API_ERROR_CODES.FRIEND_SELF_REQUEST]: {
+    vi: 'Bạn không thể gửi lời mời kết bạn cho chính mình.',
+    en: 'You cannot send a friend request to yourself.'
+  },
+  [API_ERROR_CODES.USER_NOT_AVAILABLE]: {
+    vi: 'Tài khoản người chơi này hiện không khả dụng để kết bạn.',
+    en: 'This player account is currently unavailable for friend requests.'
+  },
+  [API_ERROR_CODES.ALREADY_FRIENDS]: {
+    vi: 'Hai tài khoản đã là bạn bè với nhau.',
+    en: 'You are already friends with this player.'
+  },
+  [API_ERROR_CODES.FRIEND_REQUEST_ALREADY_SENT]: {
+    vi: 'Bạn đã gửi lời mời kết bạn cho người chơi này trước đó.',
+    en: 'You have already sent a friend request to this player.'
+  },
+  [API_ERROR_CODES.NOT_FRIENDS]: {
+    vi: 'Bạn chỉ có thể tặng mã quà tặng cho người chơi đã kết bạn.',
+    en: 'You can only send reward tickets to accepted friends.'
+  },
+  [API_ERROR_CODES.TICKET_SELF_TRANSFER]: {
+    vi: 'Bạn không thể tự tặng mã quà tặng cho chính mình.',
+    en: 'You cannot transfer a reward ticket to yourself.'
+  },
+  [API_ERROR_CODES.RECIPIENT_NOT_AVAILABLE]: {
+    vi: 'Tài khoản người nhận hiện không hoạt động hoặc đang bị đình chỉ.',
+    en: 'Recipient account is inactive or currently suspended.'
+  },
+  [API_ERROR_CODES.TICKET_NOT_OWNED]: {
+    vi: 'Bạn không sở hữu mã quà tặng này hoặc mã đã được chuyển cho người khác.',
+    en: 'You do not own this ticket or it has already been transferred.'
+  },
+  [API_ERROR_CODES.FRIEND_ALREADY_HAS_TICKET]: {
+    vi: 'Người bạn này hiện đang giữ 1 mã quà tặng chưa sử dụng. Mỗi tài khoản chỉ giữ tối đa 1 vé chưa dùng cùng lúc — hãy chờ họ dùng hết mã cũ trước khi tặng.',
+    en: 'This friend already holds an unused reward ticket. Each account can hold at most 1 unused ticket at a time — please wait until they redeem it.'
   },
   [API_ERROR_CODES.RECONCILIATION_NOT_FOUND]: {
     vi: 'Không tìm thấy bản ghi đối soát này.',

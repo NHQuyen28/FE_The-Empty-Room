@@ -29,6 +29,12 @@ const routes = [
     meta: { title: 'Cửa hàng | The Empty Room', titleEn: 'Store | The Empty Room' }
   },
   { 
+    path: '/friends', 
+    name: 'Friends', 
+    component: () => import('../views/FriendsView.vue'),
+    meta: { title: 'Bạn bè | The Empty Room', titleEn: 'Friends | The Empty Room', requiresAuth: true }
+  },
+  { 
     path: '/profile', 
     name: 'Profile', 
     component: () => import('../views/ProfileView.vue'),

@@ -10,7 +10,7 @@ import StorePayOSModal from '../components/store/StorePayOSModal.vue'
 import RedeemTicketModal from '../components/store/RedeemTicketModal.vue'
 
 import type { StoreItem, CheckoutPayload, PaymentResponse, PaymentStatus, PendingPaymentConflictData } from '../types/store'
-import type { MyTicketKeyResponse } from '../types/ticket'
+import type { MyTicketItem, MyTicketKeyResponse } from '../types/ticket'
 import { useAuthStore } from '../stores/auth'
 import { useStoreStore } from '../stores/store'
 import { useLocaleStore } from '../stores/locale'
@@ -42,18 +42,32 @@ const paymentNeedsRefresh = ref(false)
 
 // Reward Ticket State
 const myTicketKey = ref<MyTicketKeyResponse | null>(null)
+const myTickets = ref<MyTicketItem[]>([])
 const isRedeemModalOpen = ref(false)
 
 const loadMyTicketKey = async () => {
   if (!authStore.isAuthenticated) {
     myTicketKey.value = null
+    myTickets.value = []
     return
   }
   try {
-    const res = await ticketService.getMyKey()
-    myTicketKey.value = res.data || null
+    const list = await ticketService.getMyTickets()
+    myTickets.value = list
+    const first = list[0]
+    myTicketKey.value = first
+      ? {
+          hasKey: true,
+          status: 'HAS_UNUSED_KEY',
+          code: first.code,
+          claimedAt: first.claimedAt || null,
+          giftedByUsername: first.giftedByUsername || null,
+          giftedAt: first.giftedAt || null
+        }
+      : { hasKey: false, status: 'NO_KEY' }
   } catch {
     myTicketKey.value = null
+    myTickets.value = []
   }
 }
 
@@ -836,6 +850,7 @@ const handleRetryPayment = async () => {
       :is-open="isRedeemModalOpen"
       :skins="catalogItems"
       :my-key="myTicketKey"
+      :my-tickets="myTickets"
       @close="isRedeemModalOpen = false"
       @redeemed="handleTicketRedeemed"
     />

@@ -10,6 +10,55 @@ export interface MyTicketKeyResponse {
   status: 'HAS_UNUSED_KEY' | 'NO_KEY' | string
   code?: string | null
   claimedAt?: string | null
+  giftedByUsername?: string | null
+  giftedAt?: string | null
+}
+
+export interface MyTicketItem {
+  ticketId: string
+  code: string
+  claimedAt?: string | null
+  giftedByUserId?: string | null
+  giftedByUsername?: string | null
+  giftedAt?: string | null
+  transferCount?: number
+}
+
+export interface SendTicketToFriendRequest {
+  ticketId?: string
+  code?: string
+  friendUserId: string
+  message?: string | null
+}
+
+export interface SendTicketToFriendResponse {
+  ticketId: string
+  code: string
+  toUserId: string
+  toUsername: string
+  message?: string | null
+  transferredAt: string
+}
+
+export interface TicketTransferItem {
+  id: string
+  ticketId: string
+  ticketCode: string
+  fromUserId: string
+  fromUsername: string
+  toUserId: string
+  toUsername: string
+  direction?: 'sent' | 'received' | string
+  message?: string | null
+  transferredAt: string
+}
+
+export interface TicketTransfersResponse {
+  items: TicketTransferItem[]
+  page: number
+  limit: number
+  totalItems: number
+  totalPages: number
 }
 
 export interface RedeemTicketRequest {
@@ -51,6 +100,10 @@ export interface AdminTicketItem {
   redeemedByUsername?: string | null
   redeemedAt?: string | null
   redeemedItemKey?: string | null
+  lastGiftedByUserId?: string | null
+  lastGiftedByUsername?: string | null
+  lastGiftedAt?: string | null
+  transferCount?: number
 }
 
 export interface AdminTicketSummary {

@@ -11,12 +11,13 @@ import { localizeStoreItem } from '../../data/samples/translations'
 import { getApiErrorMessage } from '../../utils/apiErrors'
 import { getSkinDefaultImage, handleSkinImageError } from '../../utils/skinImages'
 import type { StoreItem } from '../../types/store'
-import type { MyTicketKeyResponse, RedeemTicketResponse } from '../../types/ticket'
+import type { MyTicketItem, MyTicketKeyResponse, RedeemTicketResponse } from '../../types/ticket'
 
 const props = defineProps<{
   isOpen: boolean
   skins: StoreItem[]
   myKey?: MyTicketKeyResponse | null
+  myTickets?: MyTicketItem[]
   initialCode?: string
   initialItemKey?: string
 }>()
@@ -53,10 +54,28 @@ const eligibleSkins = computed(() =>
   })
 )
 
+const heldTickets = computed<MyTicketItem[]>(() => {
+  if (props.myTickets && props.myTickets.length > 0) return props.myTickets
+  if (props.myKey?.hasKey && props.myKey.code) {
+    return [
+      {
+        ticketId: '',
+        code: props.myKey.code,
+        claimedAt: props.myKey.claimedAt || null,
+        giftedByUsername: props.myKey.giftedByUsername || null,
+        giftedAt: props.myKey.giftedAt || null
+      }
+    ]
+  }
+  return []
+})
+
+const primaryHeldTicket = computed(() => heldTickets.value[0] || null)
+
 const resetModalState = () => {
   errorMessage.value = ''
   redeemedResult.value = null
-  const seedCode = props.initialCode || (props.myKey?.hasKey && props.myKey.code ? props.myKey.code : '')
+  const seedCode = props.initialCode || primaryHeldTicket.value?.code || ''
   codeInput.value = seedCode
 
   const requestedKey = (props.initialItemKey || '').trim().toLowerCase()
@@ -75,15 +94,17 @@ watch(
   }
 )
 
-const useHeldKey = () => {
-  if (!props.myKey?.code) return
-  codeInput.value = props.myKey.code
+const useHeldKey = (code?: string) => {
+  const target = code || primaryHeldTicket.value?.code
+  if (!target) return
+  codeInput.value = target
 }
 
-const copyHeldCode = async () => {
-  if (!props.myKey?.code) return
+const copyHeldCode = async (code?: string) => {
+  const target = code || primaryHeldTicket.value?.code
+  if (!target) return
   try {
-    await navigator.clipboard.writeText(props.myKey.code)
+    await navigator.clipboard.writeText(target)
     copiedCode.value = true
     setTimeout(() => {
       copiedCode.value = false
@@ -192,9 +213,9 @@ const redeemedSkinName = computed(() => {
 
       <!-- FORM NHẬP MÃ -->
       <form v-else @submit.prevent="handleRedeem" class="space-y-4">
-        <!-- Gợi ý mã đang giữ từ GET /api/tickets/my-key -->
+        <!-- Gợi ý mã đang giữ từ GET /api/tickets/my-tickets (hoặc /my-key) -->
         <div
-          v-if="myKey?.hasKey && myKey.code"
+          v-if="primaryHeldTicket"
           class="p-3 bg-emerald-950/30 border border-emerald-500/60 flex flex-wrap items-center justify-between gap-2"
         >
           <div class="flex items-center gap-2 min-w-0">
@@ -203,14 +224,22 @@ const redeemedSkinName = computed(() => {
               <span class="text-[10px] text-emerald-300 uppercase block">
                 {{ localeStore.t('BẠN ĐANG GIỮ 1 MÃ QUÀ TẶNG CHƯA SỬ DỤNG:', 'YOU HAVE 1 UNUSED GIFT CODE:') }}
               </span>
-              <span class="text-sm font-bold text-backrooms-yellow tracking-widest">{{ myKey.code }}</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-bold text-backrooms-yellow tracking-widest">{{ primaryHeldTicket.code }}</span>
+                <span
+                  v-if="primaryHeldTicket.giftedByUsername"
+                  class="px-1.5 py-0.5 bg-amber-950/70 border border-amber-500/50 text-amber-300 text-[10px]"
+                >
+                  {{ localeStore.t(`Từ ${primaryHeldTicket.giftedByUsername}`, `From ${primaryHeldTicket.giftedByUsername}`) }}
+                </span>
+              </div>
             </div>
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              @click="copyHeldCode"
+              @click="copyHeldCode(primaryHeldTicket.code)"
               class="px-2 py-1 border border-backrooms-border bg-black/60 hover:border-backrooms-yellow text-gray-300 hover:text-backrooms-yellow transition cursor-pointer inline-flex items-center gap-1"
             >
               <Check v-if="copiedCode" class="w-3 h-3 text-emerald-400" />
@@ -219,7 +248,7 @@ const redeemedSkinName = computed(() => {
             </button>
             <button
               type="button"
-              @click="useHeldKey"
+              @click="useHeldKey(primaryHeldTicket.code)"
               class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-black font-bold transition cursor-pointer"
             >
               {{ localeStore.t('Dùng mã này', 'Use Code') }}
