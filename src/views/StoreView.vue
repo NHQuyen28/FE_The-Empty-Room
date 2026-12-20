@@ -10,11 +10,12 @@ import StorePayOSModal from '../components/store/StorePayOSModal.vue'
 import RedeemTicketModal from '../components/store/RedeemTicketModal.vue'
 
 import type { StoreItem, CheckoutPayload, PaymentResponse, PaymentStatus, PendingPaymentConflictData } from '../types/store'
-import type { MyTicketItem, MyTicketKeyResponse } from '../types/ticket'
+import type { MyTicketItem } from '../types/ticket'
 import { useAuthStore } from '../stores/auth'
 import { useStoreStore } from '../stores/store'
 import { useLocaleStore } from '../stores/locale'
 import { usePendingPaymentStore } from '../stores/pendingPayment'
+import { useFriendsStore } from '../stores/friends'
 import { ticketService } from '../services/ticketService'
 import { localizeStoreItem } from '../data/samples/translations'
 import { formatVND } from '../utils/formatters'
@@ -29,6 +30,7 @@ const authStore = useAuthStore()
 const storeStore = useStoreStore()
 const localeStore = useLocaleStore()
 const pendingPaymentStore = usePendingPaymentStore()
+const friendsStore = useFriendsStore()
 
 // Dữ liệu Store từ Backend API hoặc dữ liệu mẫu Localhost (dịch theo VN/EN)
 const catalogItems = ref<StoreItem[]>([])
@@ -40,47 +42,34 @@ const storeError = ref('')
 const paymentError = ref('')
 const paymentNeedsRefresh = ref(false)
 
-// Reward Ticket State
-const myTicketKey = ref<MyTicketKeyResponse | null>(null)
+// Reward Ticket State (chỉ lưu quyền sở hữu vé theo ticketId, không lưu/hiện code)
 const myTickets = ref<MyTicketItem[]>([])
 const isRedeemModalOpen = ref(false)
+const redeemInitialItemKey = ref('')
 
 const loadMyTicketKey = async () => {
   if (!authStore.isAuthenticated) {
-    myTicketKey.value = null
     myTickets.value = []
     return
   }
   try {
-    const list = await ticketService.getMyTickets()
-    myTickets.value = list
-    const first = list[0]
-    myTicketKey.value = first
-      ? {
-          hasKey: true,
-          status: 'HAS_UNUSED_KEY',
-          code: first.code,
-          claimedAt: first.claimedAt || null,
-          giftedByUsername: first.giftedByUsername || null,
-          giftedAt: first.giftedAt || null
-        }
-      : { hasKey: false, status: 'NO_KEY' }
+    myTickets.value = await ticketService.getMyTickets()
   } catch {
-    myTicketKey.value = null
     myTickets.value = []
   }
 }
 
-const handleOpenRedeemModal = () => {
+const handleOpenRedeemModal = (itemKey?: string) => {
   if (!authStore.isAuthenticated) {
     router.push({ path: '/login', query: { redirect: '/store' } })
     return
   }
+  redeemInitialItemKey.value = itemKey || ''
   isRedeemModalOpen.value = true
 }
 
 const handleTicketRedeemed = async () => {
-  await Promise.all([loadSkins(), loadMyTicketKey()])
+  await Promise.all([loadSkins(), loadMyTicketKey(), friendsStore.fetchMyTickets()])
 }
 
 // Trang phục tâm điểm nổi bật: luôn lấy trang phục mới nhất
@@ -838,19 +827,19 @@ const handleRetryPayment = async () => {
       <!-- SECTION CATALOG: TẤT CẢ SKIN TRANG PHỤC NHÂN VẬT -->
       <StoreCatalogSection 
         :catalog-items="localizedCatalogItems"
-        :has-unused-ticket="Boolean(myTicketKey?.hasKey)"
+        :ticket-count="myTickets.length"
         @inspect="openItemInspector"
         @buy="handleRequestBuy"
         @open-redeem="handleOpenRedeemModal"
       />
     </template>
 
-    <!-- Modal Đổi Mã Quà Tặng (Reward Ticket) -->
+    <!-- Modal Đổi Nhân Vật Bằng Vé (Reward Ticket) -->
     <RedeemTicketModal
       :is-open="isRedeemModalOpen"
       :skins="catalogItems"
-      :my-key="myTicketKey"
       :my-tickets="myTickets"
+      :initial-item-key="redeemInitialItemKey"
       @close="isRedeemModalOpen = false"
       @redeemed="handleTicketRedeemed"
     />

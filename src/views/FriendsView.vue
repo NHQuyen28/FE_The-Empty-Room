@@ -316,8 +316,8 @@ const loadTransfers = async (targetPage: number = transfersPage.value) => {
     transfersError.value = getApiErrorMessage(
       err,
       localeStore.locale,
-      'Không thể tải lịch sử tặng mã quà tặng.',
-      'Unable to load ticket gift history.'
+      'Không thể tải lịch sử tặng Vé Đổi Nhân Vật.',
+      'Unable to load Reward Ticket gift history.'
     )
   } finally {
     isLoadingTransfers.value = false
@@ -379,8 +379,8 @@ const openGiftModal = (friend: FriendItem) => {
 const handleTicketTransferred = async (result: SendTicketToFriendResponse) => {
   showToast(
     localeStore.t(
-      `Đã tặng mã ${result.code} cho ${result.toUsername} thành công!`,
-      `Successfully sent ticket ${result.code} to ${result.toUsername}!`
+      `Đã tặng 1 Vé Đổi Nhân Vật cho ${result.toUsername} thành công!`,
+      `Successfully sent 1 Reward Ticket to ${result.toUsername}!`
     ),
     'success'
   )
@@ -473,21 +473,21 @@ onUnmounted(() => {
           <div class="flex items-center gap-2.5">
             <Users class="w-6 h-6 text-backrooms-yellow shrink-0" />
             <h1 class="text-xl sm:text-2xl font-bold font-classic text-white uppercase tracking-wider">
-              {{ localeStore.t('BẠN BÈ & TẶNG MÃ QUÀ TẶNG', 'FRIENDS & TICKET GIFTING') }}
+              {{ localeStore.t('BẠN BÈ & TẶNG VÉ ĐỔI NHÂN VẬT', 'FRIENDS & TICKET GIFTING') }}
             </h1>
           </div>
           <p class="text-xs font-mono text-gray-400">
             {{
               localeStore.t(
-                'Kết bạn với các khảo sát viên khác và chuyển tặng mã Reward Ticket chưa dùng một cách an toàn.',
-                'Connect with fellow explorers and securely transfer unused Reward Tickets to your friends.'
+                'Kết bạn với các khảo sát viên khác và chuyển tặng trực tiếp Vé Đổi Nhân Vật chưa dùng một cách an toàn.',
+                'Connect with fellow explorers and securely transfer unused Reward Tickets directly to your friends.'
               )
             }}
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 font-mono text-xs">
-          <!-- Trạng thái vé hiện đang giữ -->
+          <!-- Trạng thái số vé hiện đang giữ (không lộ code) -->
           <div
             class="px-3 py-1.5 border flex items-center gap-2"
             :class="
@@ -498,8 +498,8 @@ onUnmounted(() => {
           >
             <Ticket class="w-3.5 h-3.5 shrink-0" :class="hasUnusedTicket ? 'text-backrooms-yellow' : 'text-gray-500'" />
             <span v-if="hasUnusedTicket">
-              {{ localeStore.t('Đang giữ vé:', 'Held ticket:') }}
-              <strong class="text-backrooms-yellow tracking-wider">{{ friendsStore.myTickets[0]?.code }}</strong>
+              {{ localeStore.t('Vé hiện có:', 'Available tickets:') }}
+              <strong class="text-backrooms-yellow">{{ friendsStore.myTickets.length }}</strong>
             </span>
             <span v-else>{{ localeStore.t('Chưa có vé để tặng', 'No unused ticket') }}</span>
           </div>
@@ -672,8 +672,8 @@ onUnmounted(() => {
                     class="flex-1 py-2 px-3 bg-backrooms-yellow hover:bg-white text-black font-bold text-[11px] uppercase tracking-wider transition cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-backrooms-yellow"
                     :title="
                       hasUnusedTicket
-                        ? localeStore.t(`Tặng mã quà tặng cho ${friend.username}`, `Gift reward ticket to ${friend.username}`)
-                        : localeStore.t('Bạn hiện chưa có mã quà tặng chưa dùng để tặng', 'You currently have no unused ticket to gift')
+                        ? localeStore.t(`Tặng Vé Đổi Nhân Vật cho ${friend.username}`, `Gift Reward Ticket to ${friend.username}`)
+                        : localeStore.t('Bạn hiện chưa có Vé Đổi Nhân Vật nào để tặng', 'You currently have no unused Reward Ticket to gift')
                     "
                   >
                     <Gift class="w-3.5 h-3.5 shrink-0" />
@@ -1031,8 +1031,7 @@ onUnmounted(() => {
               <table class="w-full text-left text-xs text-gray-300 border-collapse">
                 <thead class="bg-backrooms-surface border-b border-backrooms-border text-[11px] uppercase text-backrooms-yellow">
                   <tr>
-                    <th class="py-3 px-4">{{ localeStore.t('Loại', 'Type') }}</th>
-                    <th class="py-3 px-4">{{ localeStore.t('Mã Vé', 'Ticket Code') }}</th>
+                    <th class="py-3 px-4">{{ localeStore.t('Trạng Thái', 'Status') }}</th>
                     <th class="py-3 px-4">{{ localeStore.t('Bạn Bè', 'Friend') }}</th>
                     <th class="py-3 px-4">{{ localeStore.t('Lời Nhắn', 'Message') }}</th>
                     <th class="py-3 px-4 text-right">{{ localeStore.t('Thời Gian (UTC+7)', 'Time (UTC+7)') }}</th>
@@ -1040,8 +1039,8 @@ onUnmounted(() => {
                 </thead>
                 <tbody class="divide-y divide-backrooms-border/50">
                   <tr
-                    v-for="item in transfers"
-                    :key="item.id"
+                    v-for="(item, idx) in transfers"
+                    :key="item.id || item.transferId || idx"
                     class="hover:bg-backrooms-surface/40 transition"
                   >
                     <td class="py-3 px-4 whitespace-nowrap">
@@ -1059,10 +1058,6 @@ onUnmounted(() => {
                         <Gift class="w-3 h-3" />
                         <span>{{ localeStore.t('Đã nhận', 'Received') }}</span>
                       </span>
-                    </td>
-
-                    <td class="py-3 px-4 whitespace-nowrap font-bold text-backrooms-yellow tracking-wider">
-                      {{ item.ticketCode }}
                     </td>
 
                     <td class="py-3 px-4 whitespace-nowrap">
@@ -1156,7 +1151,7 @@ onUnmounted(() => {
             <p class="text-[11px] text-gray-300">
               {{
                 localeStore.t(
-                  'Lưu ý: Hủy kết bạn sẽ không thu hồi lại các mã quà tặng đã chuyển tặng thành công trước đó.',
+                  'Lưu ý: Hủy kết bạn sẽ không thu hồi lại các Vé Đổi Nhân Vật đã chuyển tặng thành công trước đó.',
                   'Note: Unfriending will not revoke any reward tickets previously transferred.'
                 )
               }}

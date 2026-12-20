@@ -181,7 +181,7 @@ const showLocalAdminShortcut = computed(() => isLocalDevMode())
               to="/friends"
               class="relative flex items-center gap-1.5 hover:text-backrooms-yellow transition px-2 py-1 border border-transparent hover:border-backrooms-border"
               active-class="text-backrooms-yellow border-backrooms-border bg-backrooms-dark"
-              :title="localeStore.t('Bạn bè & Tặng mã quà tặng', 'Friends & Gift Tickets')"
+              :title="localeStore.t('Bạn bè & Tặng Vé Đổi Nhân Vật', 'Friends & Gift Tickets')"
             >
               <Users class="w-4 h-4 shrink-0" />
               <span class="hidden md:inline">{{ localeStore.t('BẠN BÈ', 'FRIENDS') }}</span>

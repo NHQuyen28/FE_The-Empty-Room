@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { Ticket, Copy, Check, CheckCircle2, Gift, Loader2 } from 'lucide-vue-next'
+import { Ticket, CheckCircle2, Gift, Loader2, AlertTriangle } from 'lucide-vue-next'
 import RetroModal from '../common/RetroModal.vue'
 import TerminalAlert from '../common/TerminalAlert.vue'
 import { ticketService } from '../../services/ticketService'
@@ -8,18 +8,18 @@ import { setStoredAuthUser } from '../../utils/authStorage'
 import { useAuthStore } from '../../stores/auth'
 import { useLocaleStore } from '../../stores/locale'
 import { localizeStoreItem } from '../../data/samples/translations'
+import { formatDate } from '../../utils/formatters'
 import { getApiErrorMessage } from '../../utils/apiErrors'
 import { getSkinDefaultImage, handleSkinImageError } from '../../utils/skinImages'
 import type { StoreItem } from '../../types/store'
-import type { MyTicketItem, MyTicketKeyResponse, RedeemTicketResponse } from '../../types/ticket'
+import type { MyTicketItem, RedeemTicketResponse } from '../../types/ticket'
 
 const props = defineProps<{
   isOpen: boolean
   skins: StoreItem[]
-  myKey?: MyTicketKeyResponse | null
   myTickets?: MyTicketItem[]
-  initialCode?: string
   initialItemKey?: string
+  initialTicketId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -30,12 +30,11 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const localeStore = useLocaleStore()
 
-const codeInput = ref('')
 const selectedItemKey = ref('')
+const selectedTicketId = ref('')
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 const redeemedResult = ref<RedeemTicketResponse | null>(null)
-const copiedCode = ref(false)
 
 const ownedKeySet = computed(() => {
   const keys = authStore.user?.ownedItemKeys || []
@@ -54,35 +53,29 @@ const eligibleSkins = computed(() =>
   })
 )
 
-const heldTickets = computed<MyTicketItem[]>(() => {
-  if (props.myTickets && props.myTickets.length > 0) return props.myTickets
-  if (props.myKey?.hasKey && props.myKey.code) {
-    return [
-      {
-        ticketId: '',
-        code: props.myKey.code,
-        claimedAt: props.myKey.claimedAt || null,
-        giftedByUsername: props.myKey.giftedByUsername || null,
-        giftedAt: props.myKey.giftedAt || null
-      }
-    ]
-  }
-  return []
-})
+const availableTickets = computed<MyTicketItem[]>(() => props.myTickets || [])
+const hasAvailableTicket = computed(() => availableTickets.value.length > 0)
 
-const primaryHeldTicket = computed(() => heldTickets.value[0] || null)
+const activeSelectedSkin = computed(() => {
+  const target = selectedItemKey.value.trim().toLowerCase()
+  return eligibleSkins.value.find(s => (s.itemKey || '').trim().toLowerCase() === target) || null
+})
 
 const resetModalState = () => {
   errorMessage.value = ''
   redeemedResult.value = null
-  const seedCode = props.initialCode || primaryHeldTicket.value?.code || ''
-  codeInput.value = seedCode
+
+  const requestedTicketId = (props.initialTicketId || '').trim()
+  const matchedTicket = requestedTicketId
+    ? availableTickets.value.find(t => t.ticketId === requestedTicketId)
+    : null
+  selectedTicketId.value = matchedTicket?.ticketId || availableTickets.value[0]?.ticketId || ''
 
   const requestedKey = (props.initialItemKey || '').trim().toLowerCase()
-  const matchedRequested = requestedKey
+  const matchedSkin = requestedKey
     ? eligibleSkins.value.find(s => (s.itemKey || '').trim().toLowerCase() === requestedKey)
     : null
-  selectedItemKey.value = matchedRequested?.itemKey || eligibleSkins.value[0]?.itemKey || ''
+  selectedItemKey.value = matchedSkin?.itemKey || eligibleSkins.value[0]?.itemKey || ''
 }
 
 watch(
@@ -94,35 +87,14 @@ watch(
   }
 )
 
-const useHeldKey = (code?: string) => {
-  const target = code || primaryHeldTicket.value?.code
-  if (!target) return
-  codeInput.value = target
-}
-
-const copyHeldCode = async (code?: string) => {
-  const target = code || primaryHeldTicket.value?.code
-  if (!target) return
-  try {
-    await navigator.clipboard.writeText(target)
-    copiedCode.value = true
-    setTimeout(() => {
-      copiedCode.value = false
-    }, 1800)
-  } catch {
-    // Ignore clipboard failure
-  }
-}
-
 const handleRedeem = async () => {
   if (isSubmitting.value) return
   errorMessage.value = ''
 
-  const cleanCode = codeInput.value.trim().toUpperCase()
-  if (cleanCode.length < 4) {
+  if (!hasAvailableTicket.value) {
     errorMessage.value = localeStore.t(
-      'Vui lòng nhập mã quà tặng hợp lệ (định dạng XXXX-XXXX).',
-      'Please enter a valid gift code (format XXXX-XXXX).'
+      'Bạn hiện không có Vé Đổi Nhân Vật nào khả dụng. Hãy nhận vé trong game hoặc từ bạn bè.',
+      'You currently have no available Reward Tickets. Earn one in-game or receive one from a friend.'
     )
     return
   }
@@ -130,7 +102,7 @@ const handleRedeem = async () => {
   const chosenItemKey = selectedItemKey.value.trim()
   if (!chosenItemKey) {
     errorMessage.value = localeStore.t(
-      'Vui lòng chọn trang phục bạn muốn đổi.',
+      'Vui lòng chọn nhân vật bạn muốn đổi.',
       'Please select a character skin to redeem.'
     )
     return
@@ -139,17 +111,18 @@ const handleRedeem = async () => {
   isSubmitting.value = true
   try {
     const res = await ticketService.redeemTicket({
-      code: cleanCode,
-      itemKey: chosenItemKey
+      itemKey: chosenItemKey,
+      ticketId: selectedTicketId.value || undefined
     })
 
     if (res.data) {
       redeemedResult.value = res.data
+      const unlockedKey = res.data.redeemedItemKey || res.data.itemKey || chosenItemKey
       if (authStore.user && Array.isArray(res.data.ownedItemKeys)) {
         authStore.user.ownedItemKeys = [...res.data.ownedItemKeys]
         setStoredAuthUser(authStore.user)
-      } else if (res.data.itemKey) {
-        authStore.addPurchasedItem(res.data.itemKey)
+      } else if (unlockedKey) {
+        authStore.addPurchasedItem(unlockedKey)
       }
       emit('redeemed', res.data)
     }
@@ -157,8 +130,8 @@ const handleRedeem = async () => {
     errorMessage.value = getApiErrorMessage(
       err,
       localeStore.locale,
-      'Không thể đổi mã quà tặng. Vui lòng kiểm tra lại mã và trang phục đã chọn.',
-      'Failed to redeem gift code. Please verify your code and selected skin.'
+      'Không thể đổi nhân vật bằng Vé lúc này. Vui lòng thử lại.',
+      'Unable to redeem skin with your ticket right now. Please try again.'
     )
   } finally {
     isSubmitting.value = false
@@ -167,38 +140,43 @@ const handleRedeem = async () => {
 
 const redeemedSkinName = computed(() => {
   if (!redeemedResult.value) return ''
-  const key = redeemedResult.value.itemKey.trim().toLowerCase()
+  const rawKey = redeemedResult.value.redeemedItemKey || redeemedResult.value.itemKey || selectedItemKey.value
+  const key = rawKey.trim().toLowerCase()
   const match = localizedSkins.value.find(s => (s.itemKey || '').trim().toLowerCase() === key)
-  return match?.name || redeemedResult.value.itemKey
+  return match?.name || rawKey
 })
 </script>
 
 <template>
   <RetroModal
     :is-open="isOpen"
-    :title="localeStore.t('ĐỔI MÃ QUÀ TẶNG NHẬN TRANG PHỤC', 'REDEEM REWARD TICKET')"
-    :subtitle="localeStore.t('Nhập mã XXXX-XXXX và tự chọn bất kỳ trang phục đang mở bán nào bạn chưa sở hữu', 'Enter your XXXX-XXXX gift code and pick any active unowned character skin')"
+    :title="localeStore.t('ĐỔI NHÂN VẬT BẰNG VÉ', 'REDEEM SKIN WITH TICKET')"
+    :subtitle="localeStore.t('Sử dụng trực tiếp Vé Đổi Nhân Vật trong tài khoản để mở khóa trang phục miễn phí', 'Use a Reward Ticket directly from your account to unlock any active unowned skin')"
     max-width="max-w-[94vw] sm:max-w-lg md:max-w-xl"
-    @close="emit('close')"
+    @close="!isSubmitting && emit('close')"
   >
     <div class="space-y-4 text-xs font-mono">
-      <!-- TRẠNG THÁI ĐỔI THÀNH CÔNG -->
+      <!-- TRẠNG THÁI ĐỔI THÀNH CÔNG (KHÔNG HIỂN THỊ CODE) -->
       <div v-if="redeemedResult" class="text-center space-y-4 py-4">
         <div class="w-14 h-14 mx-auto rounded-full bg-emerald-950 border-2 border-emerald-500 flex items-center justify-center text-emerald-400 shadow-xl">
           <CheckCircle2 class="w-9 h-9" />
         </div>
         <div class="space-y-1.5">
           <h3 class="text-lg font-bold text-white font-classic tracking-wider">
-            {{ localeStore.t('ĐỔI TRANG PHỤC THÀNH CÔNG!', 'SKIN REDEEMED SUCCESSFULLY!') }}
+            {{ localeStore.t('ĐỔI NHÂN VẬT THÀNH CÔNG!', 'SKIN REDEEMED SUCCESSFULLY!') }}
           </h3>
           <p class="text-xs text-gray-300 leading-relaxed">
-            {{ localeStore.t('Trang phục', 'Character skin') }}
+            {{ localeStore.t('Nhân vật', 'Character skin') }}
             <strong class="text-backrooms-yellow">{{ redeemedSkinName }}</strong>
-            {{ localeStore.t('đã được mở khóa và đồng bộ vào tài khoản của bạn.', 'has been unlocked and synced to your inventory.') }}
+            {{ localeStore.t('đã được mở khóa và đồng bộ vào tủ đồ tài khoản của bạn.', 'has been unlocked and synced to your inventory.') }}
           </p>
-          <span class="text-[11px] text-emerald-400 block">
-            {{ localeStore.t('MÃ ĐÃ SỬ DỤNG:', 'REDEEMED CODE:') }} {{ redeemedResult.code }}
-          </span>
+          <p
+            v-if="typeof redeemedResult.remainingTicketCount === 'number'"
+            class="text-[11px] text-emerald-400"
+          >
+            {{ localeStore.t('Số vé còn lại:', 'Remaining tickets:') }}
+            <strong>{{ redeemedResult.remainingTicketCount }}</strong>
+          </p>
         </div>
         <div class="pt-2 flex justify-center">
           <button
@@ -211,72 +189,87 @@ const redeemedSkinName = computed(() => {
         </div>
       </div>
 
-      <!-- FORM NHẬP MÃ -->
+      <!-- FORM XÁC NHẬN ĐỔI NHÂN VẬT TRỰC TIẾP BẰNG VÉ -->
       <form v-else @submit.prevent="handleRedeem" class="space-y-4">
-        <!-- Gợi ý mã đang giữ từ GET /api/tickets/my-tickets (hoặc /my-key) -->
+        <!-- Trạng thái số vé hiện có trong tài khoản -->
         <div
-          v-if="primaryHeldTicket"
-          class="p-3 bg-emerald-950/30 border border-emerald-500/60 flex flex-wrap items-center justify-between gap-2"
+          v-if="hasAvailableTicket"
+          class="p-3 bg-emerald-950/30 border border-emerald-500/60 space-y-2"
         >
-          <div class="flex items-center gap-2 min-w-0">
-            <Gift class="w-4 h-4 text-emerald-400 shrink-0" />
-            <div class="min-w-0">
-              <span class="text-[10px] text-emerald-300 uppercase block">
-                {{ localeStore.t('BẠN ĐANG GIỮ 1 MÃ QUÀ TẶNG CHƯA SỬ DỤNG:', 'YOU HAVE 1 UNUSED GIFT CODE:') }}
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-emerald-300 font-bold uppercase text-[11px]">
+              <Gift class="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>
+                {{
+                  localeStore.t(
+                    `BẠN ĐANG CÓ ${availableTickets.length} VÉ ĐỔI NHÂN VẬT KHẢ DỤNG`,
+                    `YOU HAVE ${availableTickets.length} AVAILABLE REWARD TICKET(S)`
+                  )
+                }}
               </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-sm font-bold text-backrooms-yellow tracking-widest">{{ primaryHeldTicket.code }}</span>
-                <span
-                  v-if="primaryHeldTicket.giftedByUsername"
-                  class="px-1.5 py-0.5 bg-amber-950/70 border border-amber-500/50 text-amber-300 text-[10px]"
-                >
-                  {{ localeStore.t(`Từ ${primaryHeldTicket.giftedByUsername}`, `From ${primaryHeldTicket.giftedByUsername}`) }}
-                </span>
-              </div>
             </div>
+            <span class="px-2 py-0.5 bg-black/60 border border-emerald-500/50 text-backrooms-yellow font-bold text-[11px]">
+              1 {{ localeStore.t('vé / lượt đổi', 'ticket / redeem') }}
+            </span>
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Thông tin vé sẽ dùng (hoặc chọn nếu giữ > 1 vé) -->
+          <div class="space-y-1.5">
             <button
+              v-for="(t, idx) in availableTickets"
+              :key="t.ticketId || idx"
               type="button"
-              @click="copyHeldCode(primaryHeldTicket.code)"
-              class="px-2 py-1 border border-backrooms-border bg-black/60 hover:border-backrooms-yellow text-gray-300 hover:text-backrooms-yellow transition cursor-pointer inline-flex items-center gap-1"
+              @click="selectedTicketId = t.ticketId"
+              class="w-full px-2.5 py-2 border text-left transition cursor-pointer flex items-center justify-between gap-2 text-[11px]"
+              :class="
+                selectedTicketId === t.ticketId || availableTickets.length === 1
+                  ? 'border-backrooms-yellow bg-backrooms-yellow/10 text-white'
+                  : 'border-backrooms-border bg-black/50 text-gray-300 hover:border-gray-500'
+              "
             >
-              <Check v-if="copiedCode" class="w-3 h-3 text-emerald-400" />
-              <Copy v-else class="w-3 h-3" />
-              <span>{{ copiedCode ? localeStore.t('Đã chép', 'Copied') : localeStore.t('Chép', 'Copy') }}</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <Ticket class="w-3.5 h-3.5 text-backrooms-yellow shrink-0" />
+                <span class="font-bold truncate">
+                  {{ localeStore.t('Vé Đổi Nhân Vật', 'Reward Ticket') }}
+                  <span v-if="availableTickets.length > 1">#{{ idx + 1 }}</span>
+                </span>
+                <span
+                  v-if="t.giftedByUsername"
+                  class="px-1.5 py-0.5 bg-amber-950/70 border border-amber-500/50 text-amber-300 text-[10px] shrink-0"
+                >
+                  {{ localeStore.t(`Nhận từ ${t.giftedByUsername}`, `From ${t.giftedByUsername}`) }}
+                </span>
+              </div>
+              <span v-if="t.giftedAt || t.claimedAt" class="text-[10px] text-gray-400 shrink-0">
+                {{ formatDate(t.giftedAt || t.claimedAt, '') }}
+              </span>
             </button>
-            <button
-              type="button"
-              @click="useHeldKey(primaryHeldTicket.code)"
-              class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-black font-bold transition cursor-pointer"
-            >
-              {{ localeStore.t('Dùng mã này', 'Use Code') }}
-            </button>
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="p-3.5 bg-amber-950/35 border border-amber-500/60 text-amber-200 flex items-start gap-2.5 text-[11px] leading-relaxed"
+        >
+          <AlertTriangle class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div class="space-y-1">
+            <div class="font-bold uppercase text-amber-300">
+              {{ localeStore.t('BẠN HIỆN CÓ 0 VÉ ĐỔI NHÂN VẬT', 'YOU CURRENTLY HAVE 0 REWARD TICKETS') }}
+            </div>
+            <p>
+              {{
+                localeStore.t(
+                  'Hãy nhặt Vé Đổi Nhân Vật trong game hoặc nhận tặng trực tiếp từ bạn bè để đổi miễn phí bất kỳ trang phục nào dưới đây.',
+                  'Earn a Reward Ticket in-game or receive one from an accepted friend to unlock any active skin below for free.'
+                )
+              }}
+            </p>
           </div>
         </div>
 
         <TerminalAlert v-if="errorMessage" type="error" :message="errorMessage" />
 
-        <!-- Ô nhập mã XXXX-XXXX -->
-        <div class="space-y-1.5">
-          <label class="block text-gray-300 uppercase font-bold">
-            {{ localeStore.t('MÃ QUÀ TẶNG (XXXX-XXXX) *:', 'REWARD CODE (XXXX-XXXX) *:') }}
-          </label>
-          <div class="relative">
-            <Ticket class="w-4 h-4 text-backrooms-yellow absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              v-model="codeInput"
-              type="text"
-              maxlength="32"
-              :placeholder="localeStore.t('VD: ABCD-EFGH', 'e.g. ABCD-EFGH')"
-              class="w-full bg-backrooms-dark border border-backrooms-border pl-9 pr-3 py-2.5 text-sm font-mono uppercase tracking-widest font-bold text-backrooms-yellow focus:outline-none focus:border-backrooms-yellow placeholder:text-gray-600"
-              required
-            />
-          </div>
-        </div>
-
-        <!-- Chọn trang phục tự do trong các skin active chưa sở hữu -->
+        <!-- Chọn nhân vật tự do trong các skin active chưa sở hữu -->
         <div class="space-y-2">
           <label class="block text-gray-300 uppercase font-bold">
             {{ localeStore.t('CHỌN NHÂN VẬT MUỐN ĐỔI *:', 'SELECT CHARACTER SKIN TO UNLOCK *:') }}
@@ -322,6 +315,15 @@ const redeemedSkinName = computed(() => {
           </div>
         </div>
 
+        <!-- Tóm tắt xác nhận trước khi bấm đổi -->
+        <div
+          v-if="hasAvailableTicket && activeSelectedSkin"
+          class="p-2.5 border border-backrooms-border bg-black/50 text-[11px] text-gray-300"
+        >
+          {{ localeStore.t('Xác nhận tiêu hao 1 Vé Đổi Nhân Vật để mở khóa vĩnh viễn:', 'Confirm consuming 1 Reward Ticket to permanently unlock:') }}
+          <strong class="text-backrooms-yellow ml-1">{{ activeSelectedSkin.name }}</strong>
+        </div>
+
         <!-- Footer -->
         <div class="pt-3 border-t border-backrooms-border flex items-center justify-end gap-2.5">
           <button
@@ -334,7 +336,7 @@ const redeemedSkinName = computed(() => {
           </button>
           <button
             type="submit"
-            :disabled="isSubmitting || eligibleSkins.length === 0"
+            :disabled="isSubmitting || !hasAvailableTicket || eligibleSkins.length === 0"
             class="px-4 py-2 bg-backrooms-yellow hover:bg-white text-black font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
@@ -342,8 +344,8 @@ const redeemedSkinName = computed(() => {
             <span>
               {{
                 isSubmitting
-                  ? localeStore.t('ĐANG XÁC MINH MÃ...', 'REDEEMING...')
-                  : localeStore.t('XÁC NHẬN ĐỔI TRANG PHỤC', 'REDEEM SKIN')
+                  ? localeStore.t('ĐANG ĐỔI NHÂN VẬT...', 'REDEEMING...')
+                  : localeStore.t('XÁC NHẬN ĐỔI BẰNG VÉ', 'CONFIRM REDEEM WITH TICKET')
               }}
             </span>
           </button>
@@ -352,4 +354,3 @@ const redeemedSkinName = computed(() => {
     </div>
   </RetroModal>
 </template>
-

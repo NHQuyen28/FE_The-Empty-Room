@@ -21,6 +21,7 @@ export const API_ERROR_CODES = {
   RECONCILIATION_ALREADY_RESOLVED: 'RECONCILIATION_ALREADY_RESOLVED',
   RECONCILIATION_INVALID_TYPE: 'RECONCILIATION_INVALID_TYPE',
   TICKET_NOT_FOUND: 'TICKET_NOT_FOUND',
+  NO_AVAILABLE_TICKET: 'NO_AVAILABLE_TICKET',
   TICKET_ALREADY_USED: 'TICKET_ALREADY_USED',
   TICKET_REVOKED: 'TICKET_REVOKED',
   SKIN_NOT_AVAILABLE: 'SKIN_NOT_AVAILABLE',
@@ -120,16 +121,20 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
     en: 'News status must be either "published" or "draft".'
   },
   [API_ERROR_CODES.TICKET_NOT_FOUND]: {
-    vi: 'Mã quà tặng không tồn tại. Vui lòng kiểm tra lại định dạng XXXX-XXXX.',
-    en: 'Gift code not found. Please double-check the XXXX-XXXX code.'
+    vi: 'Không tìm thấy Vé Đổi Nhân Vật hợp lệ trong tài khoản của bạn.',
+    en: 'No valid Reward Ticket found in your account.'
+  },
+  [API_ERROR_CODES.NO_AVAILABLE_TICKET]: {
+    vi: 'Bạn hiện không có Vé Đổi Nhân Vật nào khả dụng. Hãy nhận vé trong game hoặc nhận tặng từ bạn bè.',
+    en: 'You currently have no available Reward Tickets. Earn one in-game or receive one from a friend.'
   },
   [API_ERROR_CODES.TICKET_ALREADY_USED]: {
-    vi: 'Mã quà tặng này đã được sử dụng trước đó.',
-    en: 'This gift code has already been redeemed.'
+    vi: 'Vé Đổi Nhân Vật này đã được sử dụng trước đó.',
+    en: 'This Reward Ticket has already been redeemed.'
   },
   [API_ERROR_CODES.TICKET_REVOKED]: {
-    vi: 'Mã quà tặng này đã bị quản trị viên thu hồi và không còn hiệu lực.',
-    en: 'This gift code has been revoked by an administrator and is no longer valid.'
+    vi: 'Vé Đổi Nhân Vật này đã bị quản trị viên thu hồi và không còn hiệu lực.',
+    en: 'This Reward Ticket has been revoked by an administrator and is no longer valid.'
   },
   [API_ERROR_CODES.SKIN_NOT_AVAILABLE]: {
     vi: 'Trang phục đã chọn không tồn tại, đang tạm ẩn hoặc là trang phục mặc định không thể đổi.',
@@ -176,24 +181,24 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
     en: 'You have already sent a friend request to this player.'
   },
   [API_ERROR_CODES.NOT_FRIENDS]: {
-    vi: 'Bạn chỉ có thể tặng mã quà tặng cho người chơi đã kết bạn.',
-    en: 'You can only send reward tickets to accepted friends.'
+    vi: 'Bạn chỉ có thể tặng Vé Đổi Nhân Vật cho người chơi đã kết bạn.',
+    en: 'You can only send Reward Tickets to accepted friends.'
   },
   [API_ERROR_CODES.TICKET_SELF_TRANSFER]: {
-    vi: 'Bạn không thể tự tặng mã quà tặng cho chính mình.',
-    en: 'You cannot transfer a reward ticket to yourself.'
+    vi: 'Bạn không thể tự tặng Vé Đổi Nhân Vật cho chính mình.',
+    en: 'You cannot transfer a Reward Ticket to yourself.'
   },
   [API_ERROR_CODES.RECIPIENT_NOT_AVAILABLE]: {
     vi: 'Tài khoản người nhận hiện không hoạt động hoặc đang bị đình chỉ.',
     en: 'Recipient account is inactive or currently suspended.'
   },
   [API_ERROR_CODES.TICKET_NOT_OWNED]: {
-    vi: 'Bạn không sở hữu mã quà tặng này hoặc mã đã được chuyển cho người khác.',
-    en: 'You do not own this ticket or it has already been transferred.'
+    vi: 'Bạn không sở hữu Vé Đổi Nhân Vật này hoặc vé đã được sử dụng / chuyển tặng.',
+    en: 'You do not own this Reward Ticket or it has already been redeemed or transferred.'
   },
   [API_ERROR_CODES.FRIEND_ALREADY_HAS_TICKET]: {
-    vi: 'Người bạn này hiện đang giữ 1 mã quà tặng chưa sử dụng. Mỗi tài khoản chỉ giữ tối đa 1 vé chưa dùng cùng lúc — hãy chờ họ dùng hết mã cũ trước khi tặng.',
-    en: 'This friend already holds an unused reward ticket. Each account can hold at most 1 unused ticket at a time — please wait until they redeem it.'
+    vi: 'Người bạn này hiện đang giữ 1 Vé Đổi Nhân Vật chưa sử dụng. Mỗi tài khoản chỉ giữ tối đa 1 vé chưa dùng cùng lúc — hãy chờ họ dùng vé cũ trước khi tặng.',
+    en: 'This friend already holds an unused Reward Ticket. Each account can hold at most 1 unused ticket at a time — please wait until they redeem it.'
   },
   [API_ERROR_CODES.RECONCILIATION_NOT_FOUND]: {
     vi: 'Không tìm thấy bản ghi đối soát này.',

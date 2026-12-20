@@ -10,13 +10,13 @@ const localeStore = useLocaleStore()
 
 const props = defineProps<{
   catalogItems: StoreItem[]
-  hasUnusedTicket?: boolean
+  ticketCount?: number
 }>()
 
 const emit = defineEmits<{
   (e: 'inspect', item: StoreItem): void
   (e: 'buy', payload: CheckoutPayload): void
-  (e: 'openRedeem'): void
+  (e: 'openRedeem', itemKey?: string): void
 }>()
 
 const searchQuery = ref('')
@@ -44,20 +44,25 @@ const filteredItems = computed(() => {
 
       <!-- Bộ Lọc, Tìm Kiếm & Nút Đổi Mã Quà Tặng -->
       <div class="flex flex-wrap items-center gap-3">
-        <!-- Nút Nhập Mã Quà Tặng (Redeem Ticket) -->
+        <!-- Nút Đổi Nhân Vật Bằng Vé (hiển thị số vé hiện có, không dùng mã code) -->
         <button
           type="button"
           @click="emit('openRedeem')"
           class="relative px-3.5 py-2 border border-backrooms-yellow bg-backrooms-dark hover:bg-backrooms-yellow hover:text-black text-backrooms-yellow text-xs sm:text-sm font-mono font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2 shrink-0"
-          :title="localeStore.t('Nhập mã quà tặng XXXX-XXXX đổi trang phục', 'Enter XXXX-XXXX gift code to redeem a skin')"
+          :title="
+            (ticketCount || 0) > 0
+              ? localeStore.t(`Bạn đang có ${ticketCount} Vé Đổi Nhân Vật khả dụng`, `You have ${ticketCount} available Reward Ticket(s)`)
+              : localeStore.t('Đổi nhân vật bằng Vé Đổi Nhân Vật (hiện có 0 vé)', 'Redeem skin with Reward Ticket (0 available)')
+          "
         >
           <Ticket class="w-4 h-4 shrink-0" />
-          <span>{{ localeStore.t('NHẬP MÃ QUÀ TẶNG', 'REDEEM CODE') }}</span>
+          <span>{{ localeStore.t('ĐỔI BẰNG VÉ', 'USE TICKET') }}</span>
           <span
-            v-if="hasUnusedTicket"
-            class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
-            :title="localeStore.t('Bạn đang giữ 1 mã quà tặng chưa dùng', 'You have 1 unused gift code')"
-          ></span>
+            class="px-1.5 py-0.5 text-[10px] font-mono font-extrabold leading-none"
+            :class="(ticketCount || 0) > 0 ? 'bg-emerald-400 text-black' : 'bg-backrooms-surface border border-backrooms-border text-gray-400'"
+          >
+            {{ ticketCount || 0 }}
+          </span>
         </button>
 
         <!-- Search -->
@@ -124,6 +129,17 @@ const filteredItems = computed(() => {
               :title="localeStore.t('Xem chi tiết', 'View details')"
             >
               {{ localeStore.t('CHI TIẾT', 'DETAILS') }}
+            </button>
+
+            <button
+              v-if="!item.owned && (ticketCount || 0) > 0 && (item.itemKey || '').toLowerCase() !== 'kane'"
+              type="button"
+              @click="emit('openRedeem', item.itemKey)"
+              class="px-2 py-1 border border-emerald-500/80 bg-emerald-950/60 hover:bg-emerald-500 hover:text-black text-emerald-300 font-bold text-[11px] leading-tight font-mono uppercase whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1"
+              :title="localeStore.t('Đổi ngay nhân vật này bằng 1 Vé Đổi Nhân Vật', 'Redeem this skin directly using 1 Reward Ticket')"
+            >
+              <Ticket class="w-3 h-3 shrink-0" />
+              <span>{{ localeStore.t('VÉ', 'TICKET') }}</span>
             </button>
 
             <button 

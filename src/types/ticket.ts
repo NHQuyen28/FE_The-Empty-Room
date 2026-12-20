@@ -1,14 +1,22 @@
 export type RewardTicketStatus = 'AVAILABLE' | 'CLAIMED' | 'REDEEMED' | 'REVOKED'
 
+// =============================================================================
+// USER-FACING TICKET DTOs (TUYỆT ĐỐI KHÔNG CHỨA code / ticketCode)
+// =============================================================================
+
 export interface ClaimTicketResponse {
+  ticketId?: string | null
   status: 'CLAIMED' | 'HAS_UNUSED_KEY' | 'OUT_OF_STOCK' | string
-  code?: string | null
+  claimedAt?: string | null
+  totalOwnedTickets?: number
 }
 
 export interface MyTicketKeyResponse {
   hasKey: boolean
+  hasTicket?: boolean
   status: 'HAS_UNUSED_KEY' | 'NO_KEY' | string
-  code?: string | null
+  availableCount?: number
+  ticketId?: string | null
   claimedAt?: string | null
   giftedByUsername?: string | null
   giftedAt?: string | null
@@ -16,7 +24,7 @@ export interface MyTicketKeyResponse {
 
 export interface MyTicketItem {
   ticketId: string
-  code: string
+  status?: RewardTicketStatus | string
   claimedAt?: string | null
   giftedByUserId?: string | null
   giftedByUsername?: string | null
@@ -24,29 +32,48 @@ export interface MyTicketItem {
   transferCount?: number
 }
 
+export interface MyTicketsResponse {
+  availableCount: number
+  items: MyTicketItem[]
+}
+
+export interface RedeemTicketRequest {
+  itemKey: string
+  ticketId?: string | null
+}
+
+export interface RedeemTicketResponse {
+  ticketId: string
+  itemKey?: string
+  redeemedItemKey?: string
+  redeemedAt: string
+  remainingTicketCount?: number
+  ownedItemKeys?: string[]
+}
+
 export interface SendTicketToFriendRequest {
-  ticketId?: string
-  code?: string
   friendUserId: string
+  ticketId?: string | null
   message?: string | null
 }
 
 export interface SendTicketToFriendResponse {
+  transferId?: string
   ticketId: string
-  code: string
   toUserId: string
   toUsername: string
   message?: string | null
   transferredAt: string
+  remainingTicketCount?: number
 }
 
 export interface TicketTransferItem {
-  id: string
+  id?: string
+  transferId?: string
   ticketId: string
-  ticketCode: string
-  fromUserId: string
+  fromUserId?: string
   fromUsername: string
-  toUserId: string
+  toUserId?: string
   toUsername: string
   direction?: 'sent' | 'received' | string
   message?: string | null
@@ -61,17 +88,9 @@ export interface TicketTransfersResponse {
   totalPages: number
 }
 
-export interface RedeemTicketRequest {
-  code: string
-  itemKey: string
-}
-
-export interface RedeemTicketResponse {
-  code: string
-  itemKey: string
-  redeemedAt: string
-  ownedItemKeys: string[]
-}
+// =============================================================================
+// ADMIN-ONLY TICKET DTOs (Giữ nguyên code & batchId để Admin đối soát / thu hồi)
+// =============================================================================
 
 export interface GenerateTicketsRequest {
   quantity: number
@@ -149,4 +168,3 @@ export interface BatchRevokeTicketsResponse {
   skippedRedeemedCount?: number
   skippedAlreadyRevokedCount?: number
 }
-
