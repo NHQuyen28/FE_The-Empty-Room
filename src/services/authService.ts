@@ -14,25 +14,34 @@ import type {
   VerifyOtpResponse
 } from '../types/auth'
 
+const PUBLIC_AUTH_REQUEST_CONFIG = {
+  _skipAuthHeader: true,
+  _skipUnauthorizedEvent: true
+} as any
+
 export const authService = {
   // Đăng ký
   register(payload: RegisterRequest) {
-    return api.post<any, ApiResponse<null>>('/api/auth/register', payload)
+    return api.post<any, ApiResponse<null>>('/api/auth/register', payload, PUBLIC_AUTH_REQUEST_CONFIG)
   },
 
   // Xác thực OTP (đa năng: register hoặc reset_password)
   verifyOtp(payload: VerifyOtpRequest) {
-    return api.post<any, ApiResponse<VerifyOtpResponse>>('/api/auth/verify-otp', payload)
+    return api.post<any, ApiResponse<VerifyOtpResponse>>('/api/auth/verify-otp', payload, PUBLIC_AUTH_REQUEST_CONFIG)
   },
 
   // Đăng nhập
   login(payload: LoginRequest) {
-    return api.post<any, ApiResponse<AuthResponse>>('/api/auth/login', payload)
+    return api.post<any, ApiResponse<AuthResponse>>('/api/auth/login', payload, PUBLIC_AUTH_REQUEST_CONFIG)
   },
 
-  // Đổi mã SSO 1 lần từ Unity game lấy phiên đăng nhập Web
+  // Đổi mã SSO 1 lần từ Unity game lấy phiên đăng nhập Web (TUYỆT ĐỐI không gửi Bearer token cũ)
   exchangeSsoCode(code: string) {
-    return api.post<any, ApiResponse<AuthResponse>>('/api/auth/sso-exchange', { code })
+    return api.post<any, ApiResponse<AuthResponse>>(
+      '/api/auth/sso-exchange',
+      { code },
+      PUBLIC_AUTH_REQUEST_CONFIG
+    )
   },
 
   // Đăng xuất — BE đọc platform & jti trực tiếp từ JWT claim (không gửi body platform thừa)

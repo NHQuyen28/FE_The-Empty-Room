@@ -2,7 +2,7 @@ import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import type { ApiResponse, HeaderPaginationMeta, PagedListWithHeaders } from '../types/api'
 import type { UserBanInfo } from '../types/auth'
 import { getApiBaseUrl } from '../utils/env'
-import { clearStoredAuth, getStoredAuthToken } from '../utils/authStorage'
+import { clearStoredAuth, getStoredAuthToken, isSsoExchangeInProgress } from '../utils/authStorage'
 
 export const lastBanInfo = {
   value: null as UserBanInfo | null
@@ -41,9 +41,26 @@ const extractPaginationFromHeaders = (
   return { totalCount, page, limit, totalPages }
 }
 
-// Tự động gắn Bearer Token
+interface ExtendedAxiosConfig extends AxiosRequestConfig {
+  _withPaginationHeaders?: boolean
+  _skipAuthHeader?: boolean
+  _skipUnauthorizedEvent?: boolean
+  _sentAuthToken?: string | null
+}
+
+// Tự động gắn Bearer Token (trừ các public auth endpoints như sso-exchange / login)
 api.interceptors.request.use((config) => {
+  const cfg = config as ExtendedAxiosConfig
+  if (cfg._skipAuthHeader) {
+    cfg._sentAuthToken = null
+    if (config.headers && 'Authorization' in config.headers) {
+      delete (config.headers as Record<string, any>).Authorization
+    }
+    return config
+  }
+
   const token = getStoredAuthToken()
+  cfg._sentAuthToken = token || null
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -64,7 +81,7 @@ api.interceptors.response.use(
     }
     return response.data as any
   },
-  (error) => {
+  async (error) => {
     if (error.response) {
       const { status, data } = error.response
       const errorCode = (data && typeof data === 'object' ? (data.errorCode || data.code || data.data?.errorCode) : null) || null
@@ -83,18 +100,34 @@ api.interceptors.response.use(
 
       // Hết hạn, sai token hoặc bị thu hồi phiên (SESSION_REVOKED): HTTP 401
       if (status === 401) {
-        const reqCfg = error.config as (AxiosRequestConfig & { _skipUnauthorizedEvent?: boolean }) | undefined
-        const hadToken = Boolean(getStoredAuthToken())
-        clearStoredAuth()
-        if (hadToken && !reqCfg?._skipUnauthorizedEvent) {
-          window.dispatchEvent(
-            new CustomEvent('ter:unauthorized', {
-              detail: {
-                errorCode: errorCode || 'SESSION_REVOKED',
-                message: (data && typeof data === 'object' ? data.message : '') || ''
-              }
-            })
-          )
+        const reqCfg = error.config as ExtendedAxiosConfig | undefined
+        const skipHandling = Boolean(reqCfg?._skipUnauthorizedEvent || reqCfg?._skipAuthHeader)
+
+        if (!skipHandling) {
+          const sentToken = reqCfg?._sentAuthToken || null
+          let currentStoredToken = getStoredAuthToken()
+
+          // Nếu 1 tab khác đang thực hiện SSO exchange (xoay WebSessionId), chờ ngắn để nhận token mới trước khi kết luận 401
+          if (currentStoredToken && sentToken && currentStoredToken === sentToken && isSsoExchangeInProgress()) {
+            await new Promise((resolve) => setTimeout(resolve, 450))
+            currentStoredToken = getStoredAuthToken()
+          }
+
+          // CHỐT CHẶN RACE CONDITION:
+          // Nếu localStorage hiện đang giữ token mới hơn khác với token đã gửi ở request bị 401 này,
+          // tuyệt đối KHÔNG xóa token mới và KHÔNG đá người dùng sang /login?reason=session_revoked.
+          const isStaleToken401 = Boolean(currentStoredToken && sentToken && currentStoredToken !== sentToken)
+          if (!isStaleToken401 && currentStoredToken) {
+            clearStoredAuth()
+            window.dispatchEvent(
+              new CustomEvent('ter:unauthorized', {
+                detail: {
+                  errorCode: errorCode || 'SESSION_REVOKED',
+                  message: (data && typeof data === 'object' ? data.message : '') || ''
+                }
+              })
+            )
+          }
         }
       }
 

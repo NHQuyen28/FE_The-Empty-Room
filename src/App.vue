@@ -17,7 +17,7 @@ import { usePendingPaymentStore } from './stores/pendingPayment'
 import { useFriendsStore } from './stores/friends'
 import { formatDate } from './utils/formatters'
 import { isLocalDevMode } from './utils/env'
-import { setStoredAuthUser } from './utils/authStorage'
+import { hasPendingSsoCodeInLocation, setStoredAuthUser } from './utils/authStorage'
 import RetroModal from './components/common/RetroModal.vue'
 import FloatingPendingPayment from './components/common/FloatingPendingPayment.vue'
 
@@ -29,8 +29,11 @@ const pendingPaymentStore = usePendingPaymentStore()
 const friendsStore = useFriendsStore()
 
 watch(
-  () => [authStore.isAuthenticated, authStore.token] as const,
-  ([authenticated, token]) => {
+  () => [authStore.isAuthenticated, authStore.token, authStore.isSsoExchanging] as const,
+  ([authenticated, token, exchanging]) => {
+    if (exchanging || hasPendingSsoCodeInLocation()) {
+      return
+    }
     if (authenticated && token && token !== 'demo-localhost-token') {
       void pendingPaymentStore.fetchActivePendingOrders()
       void friendsStore.fetchRequestsSummary()
@@ -63,6 +66,9 @@ const onAccountBanned = (e: any) => {
 }
 
 const onUnauthorized = (e: Event) => {
+  if (authStore.isSsoExchanging || hasPendingSsoCodeInLocation()) {
+    return
+  }
   const detail = (e as CustomEvent)?.detail || {}
   const wasAuthenticated = authStore.isAuthenticated
   pendingPaymentStore.clearPendingState()
@@ -107,11 +113,18 @@ const onSessionSyncedLogout = () => {
   }
 }
 
+const onSessionSyncedLogin = () => {
+  if (route.path === '/login') {
+    void router.replace(authStore.isAdmin ? '/admin/dashboard' : '/store')
+  }
+}
+
 onMounted(() => {
   window.addEventListener('ter:account-banned', onAccountBanned)
   window.addEventListener('ter:unauthorized', onUnauthorized)
   window.addEventListener('ter:forbidden', onForbidden)
   window.addEventListener('ter:session-synced-logout', onSessionSyncedLogout)
+  window.addEventListener('ter:session-synced-login', onSessionSyncedLogin)
 })
 
 onUnmounted(() => {
@@ -119,6 +132,7 @@ onUnmounted(() => {
   window.removeEventListener('ter:unauthorized', onUnauthorized)
   window.removeEventListener('ter:forbidden', onForbidden)
   window.removeEventListener('ter:session-synced-logout', onSessionSyncedLogout)
+  window.removeEventListener('ter:session-synced-login', onSessionSyncedLogin)
 })
 
 // Kiểm tra trang Admin: Nếu là admin route, tắt sạch FX (CRT, scanlines, vhs-noise) và ẩn header/footer portal

@@ -4,6 +4,10 @@ export const AUTH_TOKEN_KEY = 'ter_auth_token'
 export const AUTH_USER_KEY = 'ter_auth_user'
 export const AUTH_LAST_HEARTBEAT_KEY = 'ter_auth_last_heartbeat_at'
 export const AUTH_DEVICE_ID_KEY = 'ter_web_device_id'
+export const AUTH_SSO_EXCHANGING_KEY = 'ter_sso_exchanging_at'
+export const AUTH_SYNC_CHANNEL_NAME = 'ter_auth_sync'
+
+const SSO_EXCHANGE_LOCK_TTL_MS = 10_000
 
 const safeGet = (storage: Storage, key: string): string | null => {
   try {
@@ -124,5 +128,59 @@ export function getOrCreateWebDeviceId(): string {
   const created = `web-${randomPart}`.slice(0, 128)
   safeSet(localStorage, AUTH_DEVICE_ID_KEY, created)
   return created
+}
+
+export function markSsoExchangeStart(): void {
+  if (typeof window === 'undefined') return
+  safeSet(localStorage, AUTH_SSO_EXCHANGING_KEY, String(Date.now()))
+}
+
+export function clearSsoExchangeMark(): void {
+  if (typeof window === 'undefined') return
+  safeRemove(localStorage, AUTH_SSO_EXCHANGING_KEY)
+}
+
+export function isSsoExchangeInProgress(): boolean {
+  if (typeof window === 'undefined') return false
+  const raw = safeGet(localStorage, AUTH_SSO_EXCHANGING_KEY)
+  if (!raw) return false
+  const ts = Number(raw)
+  if (!Number.isFinite(ts) || ts <= 0) return false
+  return Date.now() - ts < SSO_EXCHANGE_LOCK_TTL_MS
+}
+
+export function hasPendingSsoCodeInLocation(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const isPayOSCallback =
+      Boolean(params.get('orderCode')) ||
+      Boolean(params.get('payment')) ||
+      params.has('cancel') ||
+      params.get('status') === 'PAID' ||
+      params.get('status') === 'CANCELLED'
+    if (isPayOSCallback) return false
+    const code = (params.get('code') || '').trim()
+    return Boolean(code && code !== '00')
+  } catch {
+    return false
+  }
+}
+
+export interface AuthSyncMessage {
+  type: 'auth-updated' | 'auth-cleared'
+  token?: string | null
+  user?: AuthUser | null
+}
+
+export function broadcastAuthSync(message: AuthSyncMessage): void {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return
+  try {
+    const ch = new BroadcastChannel(AUTH_SYNC_CHANNEL_NAME)
+    ch.postMessage(message)
+    ch.close()
+  } catch {
+    // Ignore BroadcastChannel restriction
+  }
 }
 

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type {
+  AuthResponse,
   AuthUser,
   LoginRequest,
   RegisterRequest,
@@ -13,16 +14,23 @@ import type {
 import { authService } from '../services/authService'
 import { isLocalhost } from '../utils/env'
 import {
+  AUTH_SYNC_CHANNEL_NAME,
   AUTH_TOKEN_KEY,
   AUTH_USER_KEY,
+  broadcastAuthSync,
+  clearSsoExchangeMark,
   clearStoredAuth,
   getLastAuthHeartbeatAt,
   getOrCreateWebDeviceId,
   getStoredAuthToken,
   getStoredAuthUser,
+  hasPendingSsoCodeInLocation,
+  isSsoExchangeInProgress,
+  markSsoExchangeStart,
   setStoredAuth,
   setStoredAuthUser,
-  touchAuthHeartbeat
+  touchAuthHeartbeat,
+  type AuthSyncMessage
 } from '../utils/authStorage'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -33,6 +41,7 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(storedToken && storedUser ? storedUser : null)
   const banInfo = ref<UserBanInfo | null>(null)
   const isInitializing = ref(false)
+  const isSsoExchanging = ref(false)
 
   const isAuthenticated = computed(() => !!token.value && !!user.value)
   const isAdmin = computed(
@@ -49,20 +58,31 @@ export const useAuthStore = defineStore('auth', () => {
   let bootVerifyDone = false
   let bootVerifyPromise: Promise<boolean> | null = null
   let listenersAttached = false
+  let syncChannel: BroadcastChannel | null = null
+
+  // Chống gọi đổi cùng một mã SSO 1 lần 2 lần (Strict/double-mount/redirect)
+  const inflightSsoExchanges = new Map<string, Promise<AuthResponse | null>>()
+  const consumedSsoCodes = new Set<string>()
 
   const isDemoSession = () => isLocalhost() && token.value === 'demo-localhost-token'
 
-  const clearLocalSessionState = () => {
+  const clearLocalSessionState = (options?: { broadcast?: boolean }) => {
     stopHeartbeat()
     user.value = null
     token.value = null
     banInfo.value = null
     clearStoredAuth()
+    if (options?.broadcast) {
+      broadcastAuthSync({ type: 'auth-cleared' })
+    }
   }
 
   const sendWebHeartbeat = async (options?: { force?: boolean; silent?: boolean }): Promise<boolean> => {
     if (!token.value || isDemoSession()) {
       return false
+    }
+    if (isSsoExchanging.value || isSsoExchangeInProgress() || hasPendingSsoCodeInLocation()) {
+      return true
     }
 
     if (!options?.force) {
@@ -78,8 +98,15 @@ export const useAuthStore = defineStore('auth', () => {
       return true
     } catch (err: any) {
       if (err?.status === 401 && options?.silent) {
-        clearLocalSessionState()
-        return false
+        // Chỉ xóa nếu token trong storage không phải token mới vừa được tab khác đổi qua SSO
+        const latestToken = getStoredAuthToken()
+        if (!latestToken || latestToken === token.value) {
+          clearLocalSessionState()
+          return false
+        }
+        token.value = latestToken
+        user.value = getStoredAuthUser()
+        return Boolean(token.value && user.value)
       }
       // Non-silent 401 is handled globally by the axios interceptor via ter:unauthorized.
       // Temporary network / 5xx errors keep local session intact.
@@ -96,7 +123,13 @@ export const useAuthStore = defineStore('auth', () => {
 
   const startHeartbeat = () => {
     stopHeartbeat()
-    if (typeof window === 'undefined' || !token.value || isDemoSession()) {
+    if (
+      typeof window === 'undefined' ||
+      !token.value ||
+      isDemoSession() ||
+      isSsoExchanging.value ||
+      hasPendingSsoCodeInLocation()
+    ) {
       return
     }
     heartbeatTimer = setInterval(() => {
@@ -110,6 +143,9 @@ export const useAuthStore = defineStore('auth', () => {
    * - Nếu đã đóng trình duyệt lâu (> 60s): xác minh thầm lặng với BE; nếu đã hết hạn 90s thì dọn sạch phiên cục bộ trước khi vào /login.
    */
   const verifySessionOnBoot = async (): Promise<boolean> => {
+    if (isSsoExchanging.value || hasPendingSsoCodeInLocation()) {
+      return isAuthenticated.value
+    }
     if (bootVerifyDone) {
       return isAuthenticated.value
     }
@@ -157,13 +193,51 @@ export const useAuthStore = defineStore('auth', () => {
     return bootVerifyPromise
   }
 
+  const applyCrossTabSync = (nextToken: string | null, nextUser: AuthUser | null) => {
+    const hadAuth = Boolean(token.value && user.value)
+    if (!nextToken || !nextUser) {
+      stopHeartbeat()
+      token.value = null
+      user.value = null
+      banInfo.value = null
+      if (hadAuth) {
+        window.dispatchEvent(new CustomEvent('ter:session-synced-logout'))
+      }
+      return
+    }
+
+    const tokenChanged = token.value !== nextToken
+    const userChanged = user.value?.id !== nextUser.id
+    token.value = nextToken
+    user.value = nextUser
+    banInfo.value = null
+    bootVerifyDone = true
+    startHeartbeat()
+    if (tokenChanged || userChanged) {
+      window.dispatchEvent(new CustomEvent('ter:session-synced-login', { detail: { userChanged } }))
+    }
+  }
+
   const attachBrowserListeners = () => {
     if (typeof window === 'undefined' || listenersAttached) return
     listenersAttached = true
 
     // Khi quay lại tab từ nền (tránh Chrome throttle setInterval làm hết TTL 90s)
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && token.value && !isDemoSession()) {
+      if (
+        document.visibilityState === 'visible' &&
+        token.value &&
+        !isDemoSession() &&
+        !isSsoExchanging.value &&
+        !isSsoExchangeInProgress()
+      ) {
+        // Đồng bộ lại token mới nhất từ localStorage phòng trường hợp tab khác vừa đổi SSO
+        const latestToken = getStoredAuthToken()
+        const latestUser = getStoredAuthUser()
+        if (latestToken && latestUser && latestToken !== token.value) {
+          token.value = latestToken
+          user.value = latestUser
+        }
         const elapsed = Date.now() - getLastAuthHeartbeatAt()
         if (elapsed >= 25_000) {
           void sendWebHeartbeat({ force: true })
@@ -171,34 +245,35 @@ export const useAuthStore = defineStore('auth', () => {
       }
     })
 
-    // Đồng bộ đăng nhập / đăng xuất giữa các tab trong cùng một trình duyệt
+    // Đồng bộ đăng nhập / xoay token SSO / đăng xuất giữa các tab qua storage event
     window.addEventListener('storage', (event: StorageEvent) => {
       if (event.key !== AUTH_TOKEN_KEY && event.key !== AUTH_USER_KEY && event.key !== null) {
         return
       }
-      const nextToken = getStoredAuthToken()
-      const nextUser = getStoredAuthUser()
-      const hadAuth = Boolean(token.value && user.value)
-
-      if (!nextToken || !nextUser) {
-        stopHeartbeat()
-        token.value = null
-        user.value = null
-        banInfo.value = null
-        if (hadAuth) {
-          window.dispatchEvent(new CustomEvent('ter:session-synced-logout'))
-        }
-      } else {
-        token.value = nextToken
-        user.value = nextUser
-        banInfo.value = null
-        startHeartbeat()
-      }
+      applyCrossTabSync(getStoredAuthToken(), getStoredAuthUser())
     })
+
+    // Đồng bộ tức thì qua BroadcastChannel (nhanh hơn storage event trên một số trình duyệt)
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        syncChannel = new BroadcastChannel(AUTH_SYNC_CHANNEL_NAME)
+        syncChannel.onmessage = (event: MessageEvent<AuthSyncMessage>) => {
+          const msg = event.data
+          if (!msg || typeof msg !== 'object') return
+          if (msg.type === 'auth-cleared') {
+            applyCrossTabSync(null, null)
+          } else if (msg.type === 'auth-updated' && msg.token && msg.user) {
+            applyCrossTabSync(msg.token, msg.user)
+          }
+        }
+      } catch {
+        syncChannel = null
+      }
+    }
   }
 
   attachBrowserListeners()
-  if (token.value && user.value) {
+  if (token.value && user.value && !hasPendingSsoCodeInLocation()) {
     startHeartbeat()
   }
 
@@ -209,6 +284,7 @@ export const useAuthStore = defineStore('auth', () => {
     bootVerifyDone = true
 
     setStoredAuth(authUser, authToken)
+    broadcastAuthSync({ type: 'auth-updated', token: authToken, user: authUser })
     startHeartbeat()
   }
 
@@ -253,21 +329,52 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  // Đăng nhập tự động qua mã SSO 1 lần từ Unity game
-  const loginWithSsoCode = async (code: string) => {
-    try {
-      const res = await authService.exchangeSsoCode(code)
-      if (res.data?.token && res.data?.user) {
-        setAuth(res.data.user, res.data.token)
-      }
-      return res.data
-    } catch (err: any) {
-      const resolvedBanInfo = err?.banInfo || err?.data?.banInfo
-      if (resolvedBanInfo) {
-        banInfo.value = resolvedBanInfo
-      }
-      throw err
+  // Đăng nhập tự động qua mã SSO 1 lần từ Unity game (nguyên tử, chống gọi lặp, không gửi token cũ)
+  const loginWithSsoCode = async (code: string): Promise<AuthResponse | null> => {
+    const cleanCode = (code || '').trim()
+    if (!cleanCode) return null
+
+    // Nếu cùng 1 code đang được đổi dở hoặc đã đổi thành công trước đó -> tái sử dụng kết quả, không gọi lần 2
+    if (consumedSsoCodes.has(cleanCode)) {
+      return token.value && user.value ? { token: token.value, user: user.value } : null
     }
+    const inflight = inflightSsoExchanges.get(cleanCode)
+    if (inflight) {
+      return inflight
+    }
+
+    const exchangePromise = (async (): Promise<AuthResponse | null> => {
+      isSsoExchanging.value = true
+      stopHeartbeat()
+      markSsoExchangeStart()
+      try {
+        const res = await authService.exchangeSsoCode(cleanCode)
+        if (res.data?.token && res.data?.user) {
+          consumedSsoCodes.add(cleanCode)
+          isSsoExchanging.value = false
+          clearSsoExchangeMark()
+          setAuth(res.data.user, res.data.token)
+          return res.data
+        }
+        return null
+      } catch (err: any) {
+        const resolvedBanInfo = err?.banInfo || err?.data?.banInfo
+        if (resolvedBanInfo) {
+          banInfo.value = resolvedBanInfo
+        }
+        throw err
+      } finally {
+        isSsoExchanging.value = false
+        clearSsoExchangeMark()
+        inflightSsoExchanges.delete(cleanCode)
+        if (token.value && user.value) {
+          startHeartbeat()
+        }
+      }
+    })()
+
+    inflightSsoExchanges.set(cleanCode, exchangePromise)
+    return exchangePromise
   }
 
   // Tải lại thông tin cá nhân từ máy chủ
@@ -276,6 +383,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (isDemoSession()) {
       return user.value
     }
+    const requestToken = token.value
     try {
       const res = await authService.getProfile()
       if (res.data) {
@@ -287,7 +395,8 @@ export const useAuthStore = defineStore('auth', () => {
       }
       return res.data
     } catch (err: any) {
-      if (err?.status === 401) {
+      // Chỉ đăng xuất nếu token hiện tại vẫn là token bị 401 (không xóa token mới từ SSO)
+      if (err?.status === 401 && (!getStoredAuthToken() || getStoredAuthToken() === requestToken)) {
         await logout({ skipApi: true })
       }
       throw err
@@ -334,7 +443,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // Vẫn xóa phiên cục bộ nếu token hết hạn hoặc mất kết nối
     } finally {
-      clearLocalSessionState()
+      clearLocalSessionState({ broadcast: !options?.skipApi })
     }
   }
 
@@ -347,6 +456,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     banInfo,
     isInitializing,
+    isSsoExchanging,
     isAuthenticated,
     isAdmin,
     setAuth,
