@@ -85,6 +85,77 @@ export const formatDateOnly = (dateStr?: string | Date | null, fallback?: string
   }
 }
 
+export interface PresenceInput {
+  isOnline?: boolean
+  lastSeenAt?: string | null
+  lastSeenSecondsAgo?: number | null
+}
+
+/**
+ * Định dạng trạng thái Online / lần cuối trực tuyến song ngữ VI/EN.
+ * Ưu tiên lastSeenSecondsAgo từ Server (cộng thêm số giây trôi qua kể từ lúc fetch)
+ * để không bao giờ bị lệch nếu đồng hồ máy tính client sai giờ.
+ */
+export const formatLastSeen = (
+  presence: PresenceInput | null | undefined,
+  locale: 'vi' | 'en',
+  elapsedSinceFetchSec: number = 0
+): string => {
+  const isVi = locale === 'vi'
+  if (!presence) {
+    return isVi ? 'Ngoại tuyến' : 'Offline'
+  }
+  if (presence.isOnline) {
+    return isVi ? 'Đang trực tuyến' : 'Online'
+  }
+
+  let totalSeconds: number | null = null
+  if (typeof presence.lastSeenSecondsAgo === 'number' && Number.isFinite(presence.lastSeenSecondsAgo)) {
+    totalSeconds = Math.max(0, Math.floor(presence.lastSeenSecondsAgo + Math.max(0, elapsedSinceFetchSec)))
+  } else if (presence.lastSeenAt) {
+    const parsed = parseUtcDate(presence.lastSeenAt)
+    if (parsed) {
+      totalSeconds = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000))
+    }
+  }
+
+  if (totalSeconds === null) {
+    return isVi ? 'Ngoại tuyến' : 'Offline'
+  }
+
+  if (totalSeconds < 60) {
+    return isVi ? 'Hoạt động vừa xong' : 'Active just now'
+  }
+
+  const minutes = Math.floor(totalSeconds / 60)
+  if (minutes < 60) {
+    return isVi ? `Hoạt động ${minutes} phút trước` : `Last seen ${minutes}m ago`
+  }
+
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) {
+    return isVi ? `Hoạt động ${hours} giờ trước` : `Last seen ${hours}h ago`
+  }
+
+  const days = Math.floor(hours / 24)
+  if (days < 30) {
+    return isVi ? `Hoạt động ${days} ngày trước` : `Last seen ${days}d ago`
+  }
+
+  const months = Math.floor(days / 30)
+  if (months < 12) {
+    return isVi ? `Hoạt động ${months} tháng trước` : `Last seen ${months}mo ago`
+  }
+
+  if (presence.lastSeenAt) {
+    const dateOnly = formatDateOnly(presence.lastSeenAt, '')
+    if (dateOnly) {
+      return isVi ? `Hoạt động ${dateOnly}` : `Last seen ${dateOnly}`
+    }
+  }
+  return isVi ? `Hoạt động ${months} tháng trước` : `Last seen ${months}mo ago`
+}
+
 export const getRarityBadge = (rarity: ItemRarity) => {
   const { t } = useLocaleStore()
   switch (rarity) {

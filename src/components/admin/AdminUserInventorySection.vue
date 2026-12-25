@@ -3,8 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import {
   Package,
   Search,
-  Check,
-  Sparkles
+  Check
 } from 'lucide-vue-next'
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
@@ -121,9 +120,8 @@ const filteredItems = computed(() => {
   <section class="bg-[#11141c] border border-[#222732] rounded-xl p-5 sm:p-6 shadow-xl space-y-6">
     <!-- Header của Kho đồ + Tìm Kiếm -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1f2533] pb-4">
-      <h2 class="text-base font-bold text-white flex items-center gap-2">
-        <Sparkles class="w-4 h-4 text-amber-400" />
-        <span>{{ localeStore.t('Danh Mục Trang Phục Đã Sở Hữu', 'Owned Character Skins') }}</span>
+      <h2 class="text-base font-bold text-white">
+        {{ localeStore.t('Danh Mục Trang Phục Đã Sở Hữu', 'Owned Character Skins') }}
       </h2>
 
       <!-- Ô Tìm Kiếm Nhanh -->

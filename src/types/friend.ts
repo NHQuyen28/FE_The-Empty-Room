@@ -6,6 +6,9 @@ export interface FriendItem {
   username: string
   displayName?: string | null
   friendsSince: string
+  isOnline?: boolean
+  lastSeenAt?: string | null
+  lastSeenSecondsAgo?: number | null
 }
 
 export interface FriendListResponse {

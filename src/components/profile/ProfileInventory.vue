@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ShoppingBag, Check, Sparkles, Inbox } from 'lucide-vue-next'
+import { ShoppingBag, Check, Inbox } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useStoreStore } from '../../stores/store'
 import { useLocaleStore } from '../../stores/locale'
@@ -82,12 +82,9 @@ const ownedItems = computed<InventoryItem[]>(() => {
   <div class="p-6 sm:p-8 space-y-6 font-terminal">
     <!-- Header của Kho đồ -->
     <div class="flex flex-wrap items-center justify-between gap-4 border-b border-backrooms-border pb-4">
-      <div class="flex items-center gap-2">
-        <Sparkles class="w-5 h-5 text-backrooms-yellow" />
-        <h2 class="text-base sm:text-lg font-bold text-white uppercase tracking-wider font-classic">
-          {{ localeStore.t('BỘ SƯU TẬP TRANG PHỤC NHÂN VẬT', 'CHARACTER SKIN COLLECTION') }}
-        </h2>
-      </div>
+      <h2 class="text-base sm:text-lg font-bold text-white uppercase tracking-wider font-classic">
+        {{ localeStore.t('BỘ SƯU TẬP TRANG PHỤC NHÂN VẬT', 'CHARACTER SKIN COLLECTION') }}
+      </h2>
 
       <!-- Nút Đi tới Cửa hàng -->
       <RouterLink 
@@ -186,7 +183,7 @@ const ownedItems = computed<InventoryItem[]>(() => {
       class="border-2 border-dashed border-backrooms-border bg-backrooms-surface/50 p-12 text-center space-y-3"
     >
       <div class="w-12 h-12 mx-auto rounded-full bg-backrooms-border/40 flex items-center justify-center text-gray-400">
-        <Sparkles class="w-6 h-6" />
+        <Inbox class="w-6 h-6" />
       </div>
       <h3 class="text-base font-bold text-gray-300 uppercase">{{ localeStore.t('CHƯA CÓ TRANG PHỤC NÀO THUỘC PHÂN CẤP NÀY', 'NO SKINS IN THIS CATEGORY') }}</h3>
       <div class="pt-2">

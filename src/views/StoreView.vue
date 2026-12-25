@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sparkles, Shield, Eye, CreditCard, ShoppingBag, RefreshCw } from 'lucide-vue-next'
+import { Shield, Eye, CreditCard, ShoppingBag, RefreshCw } from 'lucide-vue-next'
 import DataLoading from '../components/common/DataLoading.vue'
 import StoreCatalogSection from '../components/store/StoreCatalogSection.vue'
 import StoreInspectorModal, { type InspectorData } from '../components/store/StoreInspectorModal.vue'
@@ -757,10 +757,9 @@ const handleRetryPayment = async () => {
       <div class="flex flex-col lg:flex-row items-center justify-between gap-8 relative z-10">
         <!-- Cột Trái: Thông Tin Trang Phục Nổi Bật -->
         <div class="flex-1 space-y-4">
-          <div class="flex items-center gap-2">
-            <span class="px-2.5 py-1 bg-amber-500 text-black text-xs font-bold font-mono uppercase tracking-wider flex items-center gap-1 shadow">
-              <Sparkles class="w-3.5 h-3.5" />
-              <span>{{ localeStore.t('TRANG PHỤC TÂM ĐIỂM MÙA GIẢI', 'SEASON FEATURED SKIN') }}</span>
+          <div class="flex items-center">
+            <span class="px-2.5 py-1 bg-amber-500 text-black text-xs font-bold font-mono uppercase tracking-wider inline-block shadow">
+              {{ localeStore.t('TRANG PHỤC TÂM ĐIỂM MÙA GIẢI', 'SEASON FEATURED SKIN') }}
             </span>
           </div>
 

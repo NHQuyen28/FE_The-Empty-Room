@@ -29,7 +29,7 @@ import { ticketService } from '../services/ticketService'
 import { useAuthStore } from '../stores/auth'
 import { useFriendsStore } from '../stores/friends'
 import { useLocaleStore } from '../stores/locale'
-import { formatDate } from '../utils/formatters'
+import { formatDate, formatLastSeen } from '../utils/formatters'
 import { getApiErrorMessage } from '../utils/apiErrors'
 import type { FriendItem, FriendRequestItem, FriendSearchItem } from '../types/friend'
 import type { SendTicketToFriendResponse, TicketTransferItem } from '../types/ticket'
@@ -72,25 +72,81 @@ const friendsTotalItems = ref(0)
 const friendsTotalPages = ref(1)
 const friendsError = ref('')
 
-const loadFriendsList = async (targetPage: number = friendsPage.value) => {
-  friendsError.value = ''
+const loadFriendsList = async (targetPage: number = friendsPage.value, options?: { silent?: boolean }) => {
+  if (!options?.silent) {
+    friendsError.value = ''
+  }
   try {
     const paged = await friendsStore.fetchFriends({
       search: friendSearch.value.trim() || undefined,
       page: targetPage,
-      limit: 18
+      limit: 18,
+      silent: options?.silent
     })
     friendsPage.value = paged.page
     friendsTotalItems.value = paged.totalItems
     friendsTotalPages.value = paged.totalPages
+    presenceNowMs.value = Date.now()
   } catch (err) {
-    friendsError.value = getApiErrorMessage(
-      err,
-      localeStore.locale,
-      'Không thể tải danh sách bạn bè từ máy chủ.',
-      'Unable to load friends list from the server.'
-    )
+    if (!options?.silent) {
+      friendsError.value = getApiErrorMessage(
+        err,
+        localeStore.locale,
+        'Không thể tải danh sách bạn bè từ máy chủ.',
+        'Unable to load friends list from the server.'
+      )
+    }
   }
+}
+
+// Presence ticker + 30s auto-refresh khi đang xem tab Bạn bè và tab đang hiển thị
+const PRESENCE_POLL_MS = 30_000
+const PRESENCE_TICK_MS = 15_000
+const presenceNowMs = ref(Date.now())
+let presencePollTimer: ReturnType<typeof setInterval> | null = null
+let presenceTickTimer: ReturnType<typeof setInterval> | null = null
+
+const elapsedSinceFriendsFetchSec = computed(() => {
+  const diff = Math.floor((presenceNowMs.value - friendsStore.friendsFetchedAtMs) / 1000)
+  return Math.max(0, diff)
+})
+
+const getFriendPresenceLabel = (friend: FriendItem) =>
+  formatLastSeen(friend, localeStore.locale, elapsedSinceFriendsFetchSec.value)
+
+const handleVisibilityChange = () => {
+  if (typeof document === 'undefined') return
+  if (document.visibilityState === 'visible') {
+    presenceNowMs.value = Date.now()
+    if (activeTab.value === 'friends') {
+      void loadFriendsList(friendsPage.value, { silent: true })
+    }
+  }
+}
+
+const stopPresencePolling = () => {
+  if (presencePollTimer !== null) {
+    clearInterval(presencePollTimer)
+    presencePollTimer = null
+  }
+  if (presenceTickTimer !== null) {
+    clearInterval(presenceTickTimer)
+    presenceTickTimer = null
+  }
+}
+
+const startPresencePolling = () => {
+  stopPresencePolling()
+  if (typeof window === 'undefined') return
+  presenceTickTimer = setInterval(() => {
+    presenceNowMs.value = Date.now()
+  }, PRESENCE_TICK_MS)
+
+  presencePollTimer = setInterval(() => {
+    if (activeTab.value !== 'friends') return
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    void loadFriendsList(friendsPage.value, { silent: true })
+  }, PRESENCE_POLL_MS)
 }
 
 let friendSearchTimer: ReturnType<typeof setTimeout> | null = null
@@ -404,7 +460,9 @@ const refreshAll = async () => {
 }
 
 watch(activeTab, (tab) => {
-  if (tab === 'history' && transfers.value.length === 0 && !isLoadingTransfers.value) {
+  if (tab === 'friends') {
+    void loadFriendsList(friendsPage.value, { silent: true })
+  } else if (tab === 'history' && transfers.value.length === 0 && !isLoadingTransfers.value) {
     void loadTransfers(1)
   } else if (tab === 'requests') {
     void loadRequests()
@@ -417,9 +475,17 @@ onMounted(async () => {
     loadRequests(),
     friendsStore.fetchMyTickets()
   ])
+  startPresencePolling()
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
 })
 
 onUnmounted(() => {
+  stopPresencePolling()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
   if (toastTimer) clearTimeout(toastTimer)
   if (friendSearchTimer) clearTimeout(friendSearchTimer)
   if (findSearchTimer) clearTimeout(findSearchTimer)
@@ -641,8 +707,13 @@ onUnmounted(() => {
                 class="border border-backrooms-border bg-backrooms-surface/90 p-4 flex flex-col justify-between gap-4 hover:border-backrooms-yellow/60 transition"
               >
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-11 h-11 bg-backrooms-dark border-2 border-backrooms-yellow/70 text-backrooms-yellow font-bold text-base flex items-center justify-center uppercase shrink-0">
-                    {{ friend.username.slice(0, 1) }}
+                  <div class="relative w-11 h-11 bg-backrooms-dark border-2 border-backrooms-yellow/70 text-backrooms-yellow font-bold text-base flex items-center justify-center uppercase shrink-0">
+                    <span>{{ friend.username.slice(0, 1) }}</span>
+                    <span
+                      class="absolute -bottom-1 -right-1 w-3 h-3 rounded-full ring-2 ring-backrooms-surface"
+                      :class="friend.isOnline ? 'bg-emerald-400' : 'bg-gray-500'"
+                      :title="getFriendPresenceLabel(friend)"
+                    ></span>
                   </div>
                   <div class="min-w-0 space-y-0.5">
                     <div class="text-sm font-bold text-white truncate" :title="friend.username">
@@ -653,6 +724,21 @@ onUnmounted(() => {
                       class="text-[11px] text-gray-400 truncate"
                     >
                       {{ friend.displayName }}
+                    </div>
+                    <div
+                      class="text-[11px] flex items-center gap-1.5 truncate"
+                      :class="friend.isOnline ? 'text-emerald-400 font-bold' : 'text-gray-400'"
+                      :title="
+                        !friend.isOnline && friend.lastSeenAt
+                          ? `${localeStore.t('Trực tuyến lần cuối:', 'Last seen:')} ${formatDate(friend.lastSeenAt, '--')}`
+                          : getFriendPresenceLabel(friend)
+                      "
+                    >
+                      <span
+                        class="w-1.5 h-1.5 rounded-full shrink-0"
+                        :class="friend.isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-gray-500'"
+                      ></span>
+                      <span class="truncate">{{ getFriendPresenceLabel(friend) }}</span>
                     </div>
                     <div class="text-[10px] text-gray-500 flex items-center gap-1">
                       <Clock class="w-3 h-3 shrink-0" />

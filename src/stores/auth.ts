@@ -133,6 +133,9 @@ export const useAuthStore = defineStore('auth', () => {
       return
     }
     heartbeatTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return
+      }
       void sendWebHeartbeat()
     }, HEARTBEAT_INTERVAL_MS)
   }

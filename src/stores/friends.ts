@@ -11,6 +11,7 @@ export const useFriendsStore = defineStore('friends', () => {
   const authStore = useAuthStore()
 
   const friends = ref<FriendItem[]>([])
+  const friendsFetchedAtMs = ref<number>(Date.now())
   const incomingRequests = ref<FriendRequestItem[]>([])
   const outgoingRequests = ref<FriendRequestItem[]>([])
   const incomingCount = ref(0)
@@ -49,16 +50,26 @@ export const useFriendsStore = defineStore('friends', () => {
     }
   }
 
-  const fetchFriends = async (params: { search?: string; page?: number; limit?: number } = {}) => {
+  const fetchFriends = async (
+    params: { search?: string; page?: number; limit?: number; silent?: boolean } = {}
+  ) => {
     if (!isRealAuthenticated()) {
       friends.value = []
       return { items: [] as FriendItem[], page: 1, limit: 20, totalItems: 0, totalPages: 1 }
     }
 
-    isLoadingFriends.value = true
+    const silent = Boolean(params.silent)
+    if (!silent) {
+      isLoadingFriends.value = true
+    }
     try {
-      const res = await friendService.getFriends(params)
+      const res = await friendService.getFriends({
+        search: params.search,
+        page: params.page,
+        limit: params.limit
+      })
       const raw = res.data
+      friendsFetchedAtMs.value = Date.now()
       if (Array.isArray(raw)) {
         friends.value = raw
         return {
@@ -82,7 +93,9 @@ export const useFriendsStore = defineStore('friends', () => {
       friends.value = []
       return { items: [] as FriendItem[], page: 1, limit: 20, totalItems: 0, totalPages: 1 }
     } finally {
-      isLoadingFriends.value = false
+      if (!silent) {
+        isLoadingFriends.value = false
+      }
     }
   }
 
@@ -115,6 +128,7 @@ export const useFriendsStore = defineStore('friends', () => {
 
   return {
     friends,
+    friendsFetchedAtMs,
     incomingRequests,
     outgoingRequests,
     incomingCount,
