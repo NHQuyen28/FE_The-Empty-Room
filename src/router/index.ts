@@ -131,6 +131,12 @@ const routes = [
         meta: { title: 'Kho Mã Quà Tặng', titleEn: 'Reward Tickets', isAdmin: true }
       },
       {
+        path: 'questions',
+        name: 'AdminQuestions',
+        component: () => import('../views/admin/AdminQuestionsView.vue'),
+        meta: { title: 'Kho Câu Hỏi', titleEn: 'Question Pool', requiresAuth: true, isAdmin: true }
+      },
+      {
         path: 'news',
         name: 'AdminNews',
         component: () => import('../views/admin/AdminNewsView.vue'),

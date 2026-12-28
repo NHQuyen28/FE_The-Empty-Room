@@ -26,6 +26,15 @@ import type {
   BatchRevokeTicketsRequest,
   BatchRevokeTicketsResponse
 } from '../types/ticket'
+import type {
+  AdminQuestionItemResponse,
+  AdminQuestionsOverviewResponse,
+  QuestionGenerationLogResponse,
+  QuestionStatus,
+  RefillQuestionsRequest,
+  UpdateQuestionSettingsRequest,
+  UpdateQuestionSettingsResponse
+} from '../types/question'
 
 export const adminService = {
   // 1. Dashboard
@@ -220,7 +229,49 @@ export const adminService = {
     return api.get<any, ApiResponse<string[]>>('/api/admin/audit-logs/actions')
   },
 
-  // 8. System Health & Pangea AI Sandbox
+  // 8. Question Pool & AI Generator Management
+  getQuestionsOverview() {
+    return api.get<any, ApiResponse<AdminQuestionsOverviewResponse>>('/api/admin/questions/overview')
+  },
+  updateQuestionSettings(payload: UpdateQuestionSettingsRequest) {
+    return api.patch<any, ApiResponse<UpdateQuestionSettingsResponse>>('/api/admin/questions/settings', payload)
+  },
+  refillQuestionsNow(payload: RefillQuestionsRequest = {}) {
+    return api.post<any, ApiResponse<QuestionGenerationLogResponse>>('/api/admin/questions/refill-now', payload)
+  },
+  getQuestionLogs(params: { status?: string; triggerType?: string; page?: number; limit?: number } = {}) {
+    const query: Record<string, any> = {
+      status: params.status || 'all',
+      triggerType: params.triggerType || 'all',
+      page: params.page || 1,
+      limit: Math.min(100, Math.max(1, params.limit || 20))
+    }
+    return api.get<any, ApiResponse<PagedResponse<QuestionGenerationLogResponse>>>('/api/admin/questions/logs', {
+      params: query
+    })
+  },
+  getQuestions(params: { status?: string; search?: string; page?: number; limit?: number } = {}) {
+    const query: Record<string, any> = {
+      status: params.status || 'all',
+      page: params.page || 1,
+      limit: Math.min(100, Math.max(1, params.limit || 20))
+    }
+    if (params.search?.trim()) query.search = params.search.trim()
+    return api.get<any, ApiResponse<PagedResponse<AdminQuestionItemResponse>>>('/api/admin/questions', {
+      params: query
+    })
+  },
+  updateQuestionStatus(id: string, status: QuestionStatus) {
+    return api.patch<any, ApiResponse<AdminQuestionItemResponse>>(
+      `/api/admin/questions/${encodeURIComponent(id)}/status`,
+      { status }
+    )
+  },
+  deleteQuestion(id: string) {
+    return api.delete<any, ApiResponse<null>>(`/api/admin/questions/${encodeURIComponent(id)}`)
+  },
+
+  // 9. System Health & Pangea AI Sandbox
   getHealthLiveness() {
     return api.get<any, HealthCheckResponse>('/healthz')
   },

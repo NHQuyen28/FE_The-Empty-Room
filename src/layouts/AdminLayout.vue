@@ -7,6 +7,7 @@ import {
   ShoppingBag,
   Newspaper,
   Ticket,
+  Database,
   Scale,
   ClipboardList,
   Activity,
@@ -116,6 +117,12 @@ const navItems = computed(() => [
     name: localeStore.t('Kho Mã Quà Tặng', 'Reward Tickets'),
     path: '/admin/tickets',
     icon: Ticket,
+    badge: 0
+  },
+  {
+    name: localeStore.t('Kho Câu Hỏi', 'Question Pool'),
+    path: '/admin/questions',
+    icon: Database,
     badge: 0
   },
   {

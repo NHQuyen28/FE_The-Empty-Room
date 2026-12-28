@@ -27,7 +27,7 @@ interface ActionMeta {
   vi: string
   en: string
   badgeCls: string
-  targetKind: 'user' | 'skin' | 'order' | 'news' | 'ticket' | 'batch' | 'reconciliation'
+  targetKind: 'user' | 'skin' | 'order' | 'news' | 'ticket' | 'batch' | 'reconciliation' | 'question'
 }
 
 const ACTION_DICTIONARY: Record<string, ActionMeta> = {
@@ -46,7 +46,11 @@ const ACTION_DICTIONARY: Record<string, ActionMeta> = {
   GENERATE_TICKETS: { vi: 'Phát hành lô Ticket', en: 'Generate Tickets', badgeCls: 'bg-amber-950/70 text-amber-300 border-amber-600/50', targetKind: 'batch' },
   REVOKE_TICKET: { vi: 'Thu hồi mã Ticket', en: 'Revoke Ticket', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'ticket' },
   BULK_REVOKE_TICKETS: { vi: 'Thu hồi nhiều mã Ticket', en: 'Bulk Revoke Tickets', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'ticket' },
-  REVOKE_TICKET_BATCH: { vi: 'Thu hồi cả lô Ticket', en: 'Revoke Ticket Batch', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'batch' }
+  REVOKE_TICKET_BATCH: { vi: 'Thu hồi cả lô Ticket', en: 'Revoke Ticket Batch', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'batch' },
+  UPDATE_QUESTION_STATUS: { vi: 'Đổi trạng thái câu hỏi', en: 'Update Question Status', badgeCls: 'bg-amber-950/70 text-amber-300 border-amber-600/50', targetKind: 'question' },
+  DELETE_QUESTION: { vi: 'Xóa câu hỏi khỏi kho', en: 'Delete Question', badgeCls: 'bg-rose-950/70 text-rose-300 border-rose-600/50', targetKind: 'question' },
+  UPDATE_QUESTION_SETTINGS: { vi: 'Cập nhật cấu hình AI Gen', en: 'Update Question Settings', badgeCls: 'bg-sky-950/70 text-sky-300 border-sky-600/50', targetKind: 'question' },
+  REFILL_QUESTIONS_MANUAL: { vi: 'Gen bổ sung câu hỏi thủ công', en: 'Manual Question Refill', badgeCls: 'bg-emerald-950/70 text-emerald-300 border-emerald-600/50', targetKind: 'question' }
 }
 
 const getActionMeta = (action: string): ActionMeta => {
@@ -68,6 +72,7 @@ const getTargetKindLabel = (kind: ActionMeta['targetKind']) => {
     case 'ticket': return localeStore.t('Ticket ID', 'Ticket ID')
     case 'batch': return localeStore.t('Batch ID', 'Batch ID')
     case 'reconciliation': return localeStore.t('Reconciliation ID', 'Reconciliation ID')
+    case 'question': return localeStore.t('Question / Config', 'Question / Config')
     default: return localeStore.t('User ID', 'User ID')
   }
 }

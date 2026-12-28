@@ -40,6 +40,11 @@ export const API_ERROR_CODES = {
   RECIPIENT_NOT_AVAILABLE: 'RECIPIENT_NOT_AVAILABLE',
   TICKET_NOT_OWNED: 'TICKET_NOT_OWNED',
   FRIEND_ALREADY_HAS_TICKET: 'FRIEND_ALREADY_HAS_TICKET',
+  QUESTION_INVALID_SETTINGS: 'QUESTION_INVALID_SETTINGS',
+  QUESTION_INVALID_STATUS: 'QUESTION_INVALID_STATUS',
+  QUESTION_NOT_FOUND: 'QUESTION_NOT_FOUND',
+  REFILL_ALREADY_RUNNING: 'REFILL_ALREADY_RUNNING',
+  POOL_EMPTY_REFILLING: 'POOL_EMPTY_REFILLING',
   USER_NOT_FOUND: 'USER_NOT_FOUND'
 } as const
 
@@ -199,6 +204,26 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
   [API_ERROR_CODES.FRIEND_ALREADY_HAS_TICKET]: {
     vi: 'Người bạn này hiện đang giữ 1 Vé Đổi Nhân Vật chưa sử dụng. Mỗi tài khoản chỉ giữ tối đa 1 vé chưa dùng cùng lúc — hãy chờ họ dùng vé cũ trước khi tặng.',
     en: 'This friend already holds an unused Reward Ticket. Each account can hold at most 1 unused ticket at a time — please wait until they redeem it.'
+  },
+  [API_ERROR_CODES.QUESTION_INVALID_SETTINGS]: {
+    vi: 'Cấu hình kho câu hỏi không hợp lệ (Mục tiêu: 3–100, Ngưỡng tự gen: 1 đến nhỏ hơn mục tiêu, Retry: 1–5).',
+    en: 'Invalid question pool settings (Target: 3–100, Refill threshold: 1 to target-1, Max retries: 1–5).'
+  },
+  [API_ERROR_CODES.QUESTION_INVALID_STATUS]: {
+    vi: 'Trạng thái câu hỏi chỉ chấp nhận AVAILABLE, USED hoặc DISABLED.',
+    en: 'Question status must be AVAILABLE, USED, or DISABLED.'
+  },
+  [API_ERROR_CODES.QUESTION_NOT_FOUND]: {
+    vi: 'Không tìm thấy câu hỏi tương ứng trong kho dữ liệu.',
+    en: 'Question was not found in the pool.'
+  },
+  [API_ERROR_CODES.REFILL_ALREADY_RUNNING]: {
+    vi: 'Hiện đang có một tiến trình AI gen bổ sung câu hỏi đang chạy. Vui lòng đợi hoàn tất rồi thử lại.',
+    en: 'An AI question refill job is already running. Please wait for it to finish before retrying.'
+  },
+  [API_ERROR_CODES.POOL_EMPTY_REFILLING]: {
+    vi: 'Kho câu hỏi hiện đang tạm trống và hệ thống đang gen bổ sung.',
+    en: 'The question pool is temporarily empty and currently refilling.'
   },
   [API_ERROR_CODES.RECONCILIATION_NOT_FOUND]: {
     vi: 'Không tìm thấy bản ghi đối soát này.',
