@@ -35,6 +35,10 @@ import type {
   UpdateQuestionSettingsRequest,
   UpdateQuestionSettingsResponse
 } from '../types/question'
+import type {
+  AdminLiveRoomsSnapshotResponse,
+  RoomSessionHistoryPagedResponse
+} from '../types/liveRoom'
 
 export const adminService = {
   // 1. Dashboard
@@ -271,7 +275,21 @@ export const adminService = {
     return api.delete<any, ApiResponse<null>>(`/api/admin/questions/${encodeURIComponent(id)}`)
   },
 
-  // 9. System Health & Pangea AI Sandbox
+  // 9. Live Room Monitor (Real-time Active Rooms + History)
+  getLiveRooms() {
+    return api.get<any, ApiResponse<AdminLiveRoomsSnapshotResponse>>('/api/admin/live-rooms')
+  },
+  getLiveRoomHistory(params: { page?: number; pageSize?: number } = {}) {
+    const query: Record<string, any> = {
+      page: params.page || 1,
+      pageSize: Math.min(100, Math.max(1, params.pageSize || 20))
+    }
+    return api.get<any, ApiResponse<RoomSessionHistoryPagedResponse>>('/api/admin/live-rooms/history', {
+      params: query
+    })
+  },
+
+  // 10. System Health & Pangea AI Sandbox
   getHealthLiveness() {
     return api.get<any, HealthCheckResponse>('/healthz')
   },

@@ -30,6 +30,12 @@ export default defineConfig({
         target: 'https://be-the-empty-room.onrender.com',
         changeOrigin: true,
         secure: false
+      },
+      '/ws': {
+        target: 'https://be-the-empty-room.onrender.com',
+        changeOrigin: true,
+        secure: false,
+        ws: true
       }
     }
   },

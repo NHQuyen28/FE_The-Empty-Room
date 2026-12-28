@@ -23,4 +23,15 @@ export const getApiBaseUrl = (): string => {
   return base.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
 }
 
+export const getWsBaseUrl = (): string => {
+  const httpBase = getApiBaseUrl()
+  if (/^https:\/\//i.test(httpBase)) {
+    return httpBase.replace(/^https:\/\//i, 'wss://')
+  }
+  if (/^http:\/\//i.test(httpBase)) {
+    return httpBase.replace(/^http:\/\//i, 'ws://')
+  }
+  return `wss://${httpBase.replace(/^\/+/, '')}`
+}
+
 export const isLocalhost = isLocalDevMode

@@ -45,6 +45,9 @@ export const API_ERROR_CODES = {
   QUESTION_NOT_FOUND: 'QUESTION_NOT_FOUND',
   REFILL_ALREADY_RUNNING: 'REFILL_ALREADY_RUNNING',
   POOL_EMPTY_REFILLING: 'POOL_EMPTY_REFILLING',
+  LIVE_ROOM_NOT_FOUND: 'LIVE_ROOM_NOT_FOUND',
+  LIVE_ROOM_FORBIDDEN: 'LIVE_ROOM_FORBIDDEN',
+  LIVE_ROOM_INVALID: 'LIVE_ROOM_INVALID',
   USER_NOT_FOUND: 'USER_NOT_FOUND'
 } as const
 
@@ -224,6 +227,18 @@ const ERROR_MESSAGES: Record<string, { vi: string; en: string }> = {
   [API_ERROR_CODES.POOL_EMPTY_REFILLING]: {
     vi: 'Kho câu hỏi hiện đang tạm trống và hệ thống đang gen bổ sung.',
     en: 'The question pool is temporarily empty and currently refilling.'
+  },
+  [API_ERROR_CODES.LIVE_ROOM_NOT_FOUND]: {
+    vi: 'Phòng chơi không tồn tại hoặc đã kết thúc.',
+    en: 'The live room does not exist or has already ended.'
+  },
+  [API_ERROR_CODES.LIVE_ROOM_FORBIDDEN]: {
+    vi: 'Bạn không có quyền thao tác hoặc giám sát phòng chơi này.',
+    en: 'You do not have permission to access or monitor this live room.'
+  },
+  [API_ERROR_CODES.LIVE_ROOM_INVALID]: {
+    vi: 'Dữ liệu trạng thái phòng chơi không hợp lệ.',
+    en: 'Invalid live room payload.'
   },
   [API_ERROR_CODES.RECONCILIATION_NOT_FOUND]: {
     vi: 'Không tìm thấy bản ghi đối soát này.',

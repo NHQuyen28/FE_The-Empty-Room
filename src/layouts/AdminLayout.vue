@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   LayoutDashboard,
+  Radio,
   Users,
   ShoppingBag,
   Newspaper,
@@ -93,6 +94,12 @@ const navItems = computed(() => [
     name: localeStore.t('Tổng Quan Dashboard', 'Dashboard Overview'),
     path: '/admin/dashboard',
     icon: LayoutDashboard,
+    badge: 0
+  },
+  {
+    name: localeStore.t('Giám Sát Phòng Live', 'Live Rooms'),
+    path: '/admin/live-rooms',
+    icon: Radio,
     badge: 0
   },
   {
