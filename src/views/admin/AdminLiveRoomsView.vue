@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   Radio,
   RefreshCw,
@@ -16,10 +16,7 @@ import {
   Check,
   Crown,
   User,
-  History,
   Layers,
-  ChevronLeft,
-  ChevronRight,
   AlertCircle,
   CheckCircle,
   WifiOff
@@ -28,8 +25,7 @@ import type {
   LiveRoomKpis,
   LiveRoomState,
   LiveRoomStatus,
-  LiveRoomWsMessage,
-  RoomSessionHistoryItem
+  LiveRoomWsMessage
 } from '../../types/liveRoom'
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
@@ -55,9 +51,8 @@ const showToast = (text: string, type: 'success' | 'info' | 'error' = 'info') =>
 }
 
 // =========================================================================
-// MAIN TABS & LIVE CLOCK (Server-synced to prevent local clock skew)
+// LIVE CLOCK (Server-synced to prevent local clock skew)
 // =========================================================================
-const activeTab = ref<'active' | 'history'>('active')
 const nowMs = ref<number>(Date.now())
 const serverOffsetMs = ref<number>(0)
 let clockTimer: ReturnType<typeof setInterval> | null = null
@@ -179,11 +174,6 @@ const removeRoom = (roomId: string, incomingKpis?: LiveRoomKpis | null, serverTi
       localeStore.t('Phòng bạn đang xem chi tiết vừa kết thúc.', 'The room you were inspecting has just closed.'),
       'info'
     )
-  }
-
-  // Nếu đang mở tab Lịch sử, tự động làm mới để thấy phòng vừa đóng
-  if (activeTab.value === 'history') {
-    void loadHistory(historyPage.value, true)
   }
 }
 
@@ -411,92 +401,18 @@ const connectWebSocket = () => {
   }
 }
 
-// =========================================================================
-// TAB 2 — RECENT ROOM HISTORY
-// =========================================================================
-const historyItems = ref<RoomSessionHistoryItem[]>([])
-const historyPage = ref<number>(1)
-const historyPageSize = 20
-const historyTotalItems = ref<number>(0)
-const historyTotalPages = ref<number>(1)
-const isLoadingHistory = ref<boolean>(false)
-const hasLoadedHistoryOnce = ref<boolean>(false)
-
-const loadHistory = async (page: number = 1, silent: boolean = false) => {
-  if (!silent) isLoadingHistory.value = true
-  try {
-    const res = await adminService.getLiveRoomHistory({ page, pageSize: historyPageSize })
-    const payload = res?.data
-    if (payload && Array.isArray(payload.items)) {
-      historyItems.value = payload.items
-      historyPage.value = Math.max(1, Number(payload.page) || page)
-      historyTotalItems.value = Number(payload.totalItems) || payload.items.length
-      historyTotalPages.value = Math.max(1, Number(payload.totalPages) || 1)
-    } else if (Array.isArray(payload)) {
-      historyItems.value = payload as unknown as RoomSessionHistoryItem[]
-      historyPage.value = 1
-      historyTotalItems.value = historyItems.value.length
-      historyTotalPages.value = 1
-    } else {
-      historyItems.value = []
-    }
-    hasLoadedHistoryOnce.value = true
-  } catch (err) {
-    if (!silent) {
-      showToast(
-        getApiErrorMessage(
-          err,
-          localeStore.locale,
-          'Không thể tải lịch sử phòng chơi gần đây.',
-          'Failed to load recent room history.'
-        ),
-        'error'
-      )
-    }
-  } finally {
-    isLoadingHistory.value = false
-  }
-}
-
-const goToHistoryPage = (nextPage: number) => {
-  if (nextPage < 1 || nextPage > historyTotalPages.value || isLoadingHistory.value) return
-  void loadHistory(nextPage)
-}
-
-watch(activeTab, (tab) => {
-  if (tab === 'history' && !hasLoadedHistoryOnce.value) {
-    void loadHistory(1)
-  }
-})
-
 // Manual Refresh Button
 const handleRefresh = async () => {
   if (isRefreshing.value) return
   isRefreshing.value = true
   try {
     await loadLiveRoomsRest(false)
-    if (activeTab.value === 'history' || hasLoadedHistoryOnce.value) {
-      await loadHistory(historyPage.value, true)
-    }
     if (wsState.value !== 'connected') {
       reconnectAttempt.value = 0
       connectWebSocket()
     }
   } finally {
     isRefreshing.value = false
-  }
-}
-
-const getEndReasonMeta = (reason?: string) => {
-  if (reason === 'TIMED_OUT') {
-    return {
-      label: localeStore.t('Mất kết nối', 'Timed Out'),
-      cls: 'bg-red-950/60 text-red-300 border-red-800/60'
-    }
-  }
-  return {
-    label: localeStore.t('Host đóng phòng', 'Closed by Host'),
-    cls: 'bg-slate-800/80 text-slate-300 border-slate-700'
   }
 }
 
@@ -583,13 +499,13 @@ onUnmounted(() => {
         <div class="flex items-center gap-2.5">
           <Radio class="w-6 h-6 text-amber-400 shrink-0" />
           <h1 class="text-xl sm:text-2xl font-bold tracking-wide text-white uppercase">
-            {{ localeStore.t('GIÁM SÁT PHÒNG LIVE', 'LIVE ROOM MONITOR') }}
+            {{ localeStore.t('GIÁM SÁT PHÒNG CHƠI', 'GAME ROOM MONITOR') }}
           </h1>
         </div>
         <p class="text-xs sm:text-sm text-slate-400 mt-1">
           {{ localeStore.t(
-            'Theo dõi thời gian thực các phòng Multiplayer đang mở, sĩ số người chơi và lịch sử phòng vừa kết thúc.',
-            'Real-time monitoring of active multiplayer rooms, live player rosters, and recently ended room sessions.'
+            'Theo dõi thời gian thực các phòng Multiplayer đang mở và danh sách người chơi trong từng phòng.',
+            'Real-time monitoring of active multiplayer rooms and live player rosters.'
           ) }}
         </p>
       </div>
@@ -718,58 +634,21 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- MAIN CONTENT CARD WITH 2 TABS -->
+    <!-- MAIN CONTENT CARD: ACTIVE LIVE ROOMS -->
     <div class="bg-[#11141c] border border-[#222732] rounded-lg overflow-hidden">
-      <!-- Tab Header -->
-      <div class="px-4 sm:px-5 pt-4 border-b border-[#222732] bg-[#141822] flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            @click="activeTab = 'active'"
-            class="px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition cursor-pointer flex items-center gap-2 -mb-px"
-            :class="
-              activeTab === 'active'
-                ? 'border-amber-400 text-amber-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            "
-          >
-            <Radio class="w-4 h-4" />
-            <span>{{ localeStore.t('Phòng Đang Hoạt Động', 'Active Rooms') }}</span>
-            <span
-              class="px-1.5 py-0.5 rounded text-[10px] font-mono"
-              :class="activeTab === 'active' ? 'bg-amber-400/20 text-amber-300' : 'bg-[#1c2230] text-slate-400'"
-            >
-              {{ kpis.totalRooms }}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            @click="activeTab = 'history'"
-            class="px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition cursor-pointer flex items-center gap-2 -mb-px"
-            :class="
-              activeTab === 'history'
-                ? 'border-amber-400 text-amber-400'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            "
-          >
-            <History class="w-4 h-4" />
-            <span>{{ localeStore.t('Lịch Sử Phòng Gần Đây', 'Recent History') }}</span>
-            <span
-              v-if="hasLoadedHistoryOnce"
-              class="px-1.5 py-0.5 rounded text-[10px] font-mono"
-              :class="activeTab === 'history' ? 'bg-amber-400/20 text-amber-300' : 'bg-[#1c2230] text-slate-400'"
-            >
-              {{ historyTotalItems }}
-            </span>
-          </button>
+      <!-- Card Header -->
+      <div class="px-4 sm:px-5 py-3.5 border-b border-[#222732] bg-[#141822] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-amber-400">
+          <Radio class="w-4 h-4" />
+          <span>{{ localeStore.t('Phòng Đang Hoạt Động', 'Active Rooms') }}</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-400/20 text-amber-300">
+            {{ kpis.totalRooms }}
+          </span>
         </div>
       </div>
 
-      <!-- ================================================================= -->
-      <!-- TAB 1: ACTIVE LIVE ROOMS                                          -->
-      <!-- ================================================================= -->
-      <div v-if="activeTab === 'active'" class="p-4 sm:p-5 space-y-4">
+      <!-- ACTIVE LIVE ROOMS CONTENT -->
+      <div class="p-4 sm:p-5 space-y-4">
         <!-- Filters & Instant Search -->
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
@@ -1001,153 +880,6 @@ onUnmounted(() => {
             </tbody>
           </table>
         </div>
-      </div>
-
-      <!-- ================================================================= -->
-      <!-- TAB 2: RECENT ROOM HISTORY                                        -->
-      <!-- ================================================================= -->
-      <div v-else class="p-4 sm:p-5 space-y-4">
-        <DataLoading v-if="isLoadingHistory" mode="admin" />
-
-        <div
-          v-else-if="historyItems.length === 0"
-          class="py-14 px-4 text-center border border-dashed border-[#262c3b] rounded-lg bg-[#0d1017]"
-        >
-          <History class="w-10 h-10 text-slate-600 mx-auto mb-3" />
-          <p class="text-sm font-semibold text-slate-300">
-            {{ localeStore.t('Chưa có lịch sử phòng chơi nào được ghi nhận.', 'No closed room history recorded yet.') }}
-          </p>
-        </div>
-
-        <template v-else>
-          <div class="overflow-x-auto border border-[#222732] rounded-lg">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr class="bg-[#151922] border-b border-[#222732] text-[11px] uppercase tracking-wider text-slate-400 font-bold">
-                  <th class="py-3 px-4">{{ localeStore.t('Tên Phòng & Mã', 'Room & Code') }}</th>
-                  <th class="py-3 px-4">{{ localeStore.t('Chủ Phòng', 'Host') }}</th>
-                  <th class="py-3 px-4">{{ localeStore.t('Người Tham Gia (Tối Đa)', 'Participants (Peak)') }}</th>
-                  <th class="py-3 px-4">{{ localeStore.t('Màn Chơi Cuối', 'Final Scene') }}</th>
-                  <th class="py-3 px-4">{{ localeStore.t('Thời Lượng', 'Duration') }}</th>
-                  <th class="py-3 px-4">{{ localeStore.t('Kết Thúc (UTC+7)', 'Ended At (UTC+7)') }}</th>
-                  <th class="py-3 px-4 text-right">{{ localeStore.t('Lý Do Kết Thúc', 'End Reason') }}</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[#1e2330]">
-                <tr
-                  v-for="item in historyItems"
-                  :key="item.id || `${item.roomId}-${item.endedAtUtc}`"
-                  class="hover:bg-[#161b26] transition"
-                >
-                  <!-- Room & Code -->
-                  <td class="py-3.5 px-4 align-middle">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="font-bold text-slate-100">{{ item.roomName || '--' }}</span>
-                      <span
-                        v-if="item.isLoadedFromSave"
-                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/50 border border-purple-700/50 text-purple-300 text-[10px] font-mono"
-                      >
-                        <Save class="w-3 h-3" />
-                        <span>Load Save</span>
-                      </span>
-                    </div>
-                    <div class="text-[11px] font-mono text-slate-400 mt-0.5">
-                      {{ item.lobbyCode || '--' }}
-                    </div>
-                  </td>
-
-                  <!-- Host -->
-                  <td class="py-3.5 px-4 align-middle whitespace-nowrap">
-                    <div class="flex items-center gap-1.5 text-slate-200 font-semibold">
-                      <Crown class="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>{{ item.hostUsername || '--' }}</span>
-                    </div>
-                  </td>
-
-                  <!-- Peak & Participants -->
-                  <td class="py-3.5 px-4 align-middle">
-                    <div class="font-mono font-bold text-amber-400">
-                      {{ item.peakPlayerCount }} {{ localeStore.t('người', 'players') }}
-                    </div>
-                    <div v-if="item.participantUsernames?.length" class="flex flex-wrap gap-1 mt-1">
-                      <span
-                        v-for="name in item.participantUsernames.slice(0, 6)"
-                        :key="name"
-                        class="px-1.5 py-0.5 rounded bg-[#181d28] border border-[#262c3b] text-[10px] text-slate-300"
-                      >
-                        {{ name }}
-                      </span>
-                      <span
-                        v-if="item.participantUsernames.length > 6"
-                        class="px-1.5 py-0.5 rounded bg-[#181d28] text-[10px] text-slate-400 font-mono"
-                      >
-                        +{{ item.participantUsernames.length - 6 }}
-                      </span>
-                    </div>
-                  </td>
-
-                  <!-- Final Scene -->
-                  <td class="py-3.5 px-4 align-middle whitespace-nowrap">
-                    <span class="px-2 py-1 rounded bg-[#0a0c0f] border border-[#262c3b] font-mono text-[11px] text-slate-200">
-                      {{ item.finalScene || '--' }}
-                    </span>
-                  </td>
-
-                  <!-- Duration -->
-                  <td class="py-3.5 px-4 align-middle whitespace-nowrap font-mono text-slate-200 font-semibold">
-                    {{ formatDurationSec(item.durationSeconds) }}
-                  </td>
-
-                  <!-- Ended At UTC+7 -->
-                  <td class="py-3.5 px-4 align-middle whitespace-nowrap font-mono text-slate-300">
-                    {{ formatDateTimeSeconds(item.endedAtUtc) }}
-                  </td>
-
-                  <!-- End Reason -->
-                  <td class="py-3.5 px-4 align-middle text-right whitespace-nowrap">
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border"
-                      :class="getEndReasonMeta(item.endReason).cls"
-                    >
-                      {{ getEndReasonMeta(item.endReason).label }}
-                    </span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Pagination -->
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs text-slate-400">
-            <div class="font-mono">
-              {{ localeStore.t('Tổng cộng:', 'Total:') }}
-              <span class="text-slate-200 font-bold">{{ historyTotalItems }}</span>
-              {{ localeStore.t('phiên phòng', 'sessions') }}
-            </div>
-
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                @click="goToHistoryPage(historyPage - 1)"
-                :disabled="historyPage <= 1 || isLoadingHistory"
-                class="p-1.5 rounded border border-[#262c3b] bg-[#141822] hover:bg-[#1c2230] text-slate-300 disabled:opacity-40 cursor-pointer transition"
-              >
-                <ChevronLeft class="w-4 h-4" />
-              </button>
-              <span class="font-mono text-slate-200 px-2">
-                {{ localeStore.t('Trang', 'Page') }} {{ historyPage }} / {{ historyTotalPages }}
-              </span>
-              <button
-                type="button"
-                @click="goToHistoryPage(historyPage + 1)"
-                :disabled="historyPage >= historyTotalPages || isLoadingHistory"
-                class="p-1.5 rounded border border-[#262c3b] bg-[#141822] hover:bg-[#1c2230] text-slate-300 disabled:opacity-40 cursor-pointer transition"
-              >
-                <ChevronRight class="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </template>
       </div>
     </div>
 

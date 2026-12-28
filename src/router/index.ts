@@ -95,7 +95,7 @@ const routes = [
         path: 'live-rooms',
         name: 'AdminLiveRooms',
         component: () => import('../views/admin/AdminLiveRoomsView.vue'),
-        meta: { title: 'Giám Sát Phòng Live', titleEn: 'Live Rooms', requiresAuth: true, isAdmin: true }
+        meta: { title: 'Giám Sát Phòng Chơi', titleEn: 'Game Room Monitor', requiresAuth: true, isAdmin: true }
       },
       {
         path: 'users',

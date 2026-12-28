@@ -97,7 +97,7 @@ const navItems = computed(() => [
     badge: 0
   },
   {
-    name: localeStore.t('Giám Sát Phòng Live', 'Live Rooms'),
+    name: localeStore.t('Giám Sát Phòng Chơi', 'Game Room Monitor'),
     path: '/admin/live-rooms',
     icon: Radio,
     badge: 0
