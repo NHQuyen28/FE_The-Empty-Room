@@ -23,7 +23,7 @@ import {
   canAdminCancelOrder,
   isOrderExpired
 } from '../../utils/paymentStatus'
-import DataLoading from '../common/DataLoading.vue'
+import AdminTableSkeleton from '../common/AdminTableSkeleton.vue'
 import { useLocaleStore } from '../../stores/locale'
 
 const localeStore = useLocaleStore()
@@ -310,10 +310,10 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
       </div>
     </div>
 
-    <!-- Table Section -->
-    <div class="overflow-x-auto">
+    <!-- Table Section (BoardUI sticky header + skeleton) -->
+    <div class="overflow-x-auto max-h-[68vh]">
       <table class="w-full text-left text-sm text-zinc-300 border-collapse">
-        <thead class="bg-[#141822] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
+        <thead class="board-sticky-thead text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
           <tr>
             <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Mã Đơn', 'Order Code') }}</th>
             <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Khách Hàng', 'Customer') }}</th>
@@ -328,14 +328,8 @@ const handleStatusChange = (status: AdminOrderStatusFilter) => {
         <tbody class="divide-y divide-[#1c2230]">
           <!-- TRẠNG THÁI ĐANG TẢI DỮ LIỆU ĐƠN HÀNG -->
           <tr v-if="isLoading">
-            <td colspan="8" class="py-12">
-              <DataLoading
-                mode="admin"
-                size="md"
-                :text="localeStore.t('Đang đồng bộ danh sách đơn hàng PayOS...', 'Syncing PayOS order list...')"
-                :sub-text="localeStore.t('Tra cứu thông tin giao dịch, trạng thái thanh toán và mã hóa đơn...', 'Fetching transaction details, payment status and invoices...')"
-                min-height="160px"
-              />
+            <td colspan="8" class="p-4">
+              <AdminTableSkeleton :rows="6" :columns="8" />
             </td>
           </tr>
 

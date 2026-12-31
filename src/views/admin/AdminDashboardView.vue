@@ -2,8 +2,8 @@
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 
-// Component Loading dùng chung
-import DataLoading from '../../components/common/DataLoading.vue'
+// Component Skeleton Bento dùng chung
+import BentoSkeleton from '../../components/common/BentoSkeleton.vue'
 
 import { useAdminStore } from '../../stores/admin'
 import { useLocaleStore } from '../../stores/locale'
@@ -270,7 +270,7 @@ const refreshData = async () => {
         <button
           @click="refreshData"
           :disabled="isRefreshing"
-          class="flex items-center gap-2 px-3 py-1.5 bg-[#171b26] hover:bg-[#222736] border border-[#262c3d] text-slate-200 text-xs font-medium rounded transition disabled:opacity-50 cursor-pointer shadow-sm"
+          class="tactile-btn flex items-center gap-2 px-3 py-1.5 bg-[#171b26] hover:bg-[#222736] border border-[#262c3d] text-slate-200 text-xs font-medium rounded disabled:opacity-50 cursor-pointer shadow-sm"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
           <span>{{ isRefreshing ? localeStore.t('Đang đồng bộ...', 'Syncing...') : localeStore.t('Làm mới số liệu', 'Refresh Data') }}</span>
@@ -278,13 +278,8 @@ const refreshData = async () => {
       </div>
     </div>
 
-    <!-- Hiển thị Loading khi đang tải lần đầu -->
-    <DataLoading 
-      v-if="isLoading" 
-      mode="admin"
-      :text="localeStore.t('ĐANG TẢI DỮ LIỆU TỔNG QUAN...', 'LOADING DASHBOARD DATA...')" 
-      :sub-text="localeStore.t('Đang đồng bộ số liệu thống kê hệ thống.', 'Synchronizing system analytics.')"
-    />
+    <!-- Hiển thị Skeleton Bento khi đang tải lần đầu -->
+    <BentoSkeleton v-if="isLoading" variant="dashboard" />
 
     <!-- Nội dung chính sau khi tải xong -->
     <div v-else class="space-y-6">

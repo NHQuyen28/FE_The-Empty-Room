@@ -11,9 +11,12 @@ import {
 } from 'lucide-vue-next'
 import type { GameOverviewData, GameplayScreen } from '../../types/home'
 import { useLocaleStore } from '../../stores/locale'
+import { useToastStore } from '../../stores/toast'
+import { runViewTransition } from '../../utils/viewTransition'
 import RetroButton from '../common/RetroButton.vue'
 
 const localeStore = useLocaleStore()
+const toastStore = useToastStore()
 
 defineProps<{
   overview: GameOverviewData
@@ -26,13 +29,28 @@ const activeOverviewTab = ref<'intro' | 'gameplay'>('intro')
 // Bộ điều khiển Showcase Gameplay
 const activeGameplayIndex = ref(0)
 
+const switchOverviewTab = (tab: 'intro' | 'gameplay') => {
+  if (activeOverviewTab.value === tab) return
+  runViewTransition(() => {
+    activeOverviewTab.value = tab
+  })
+}
+
+const selectGameplayScreen = (idx: number) => {
+  if (activeGameplayIndex.value === idx) return
+  runViewTransition(() => {
+    activeGameplayIndex.value = idx
+  })
+}
+
 const handleDownloadAlert = () => {
-  if (typeof window !== 'undefined') {
-    window.alert(localeStore.t(
-      '[TER-SYSTEM]: Tệp thực thi Client Standalone đang được chuẩn bị. Vui lòng kiểm tra lại sau!',
-      '[TER-SYSTEM]: Standalone Client executable is being prepared. Please check back later!'
-    ))
-  }
+  toastStore.info(
+    localeStore.t(
+      'Tệp thực thi Client Standalone đang được đóng gói. Vui lòng kiểm tra lại trong bản cập nhật sắp tới.',
+      'Standalone Client executable is being packaged. Please check back in the upcoming release.'
+    ),
+    localeStore.t('HỆ THỐNG PHÁT HÀNH CLIENT', 'CLIENT DISTRIBUTION')
+  )
 }
 </script>
 
@@ -40,7 +58,7 @@ const handleDownloadAlert = () => {
   <!-- =========================================================================
        SECTION 2: GIỚI THIỆU TỔNG QUAN THE EMPTY ROOM & GAMEPLAY SHOWCASE
        ========================================================================= -->
-  <section class="border-2 border-backrooms-border bg-backrooms-surface p-5 sm:p-8 space-y-8">
+  <section class="border border-backrooms-border bg-backrooms-surface/95 p-5 sm:p-8 space-y-8 shadow-[inset_0_1px_0_rgba(250,239,168,0.08)]">
     <!-- Title Banner -->
     <div class="text-center">
       <h1 class="text-4xl sm:text-6xl lg:text-7xl font-classic font-bold tracking-wider text-backrooms-fluorescent drop-shadow uppercase animate-fluorescent">
@@ -57,8 +75,8 @@ const handleDownloadAlert = () => {
           <div class="border-b border-backrooms-border pb-3 flex items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
               <button
-                @click="activeOverviewTab = 'intro'"
-                class="px-3.5 py-2 border text-sm font-mono uppercase tracking-wider transition cursor-pointer flex items-center gap-1.5"
+                @click="switchOverviewTab('intro')"
+                class="tactile-btn px-3.5 py-2 border text-sm font-mono uppercase tracking-wider cursor-pointer flex items-center gap-1.5"
                 :class="activeOverviewTab === 'intro' 
                   ? 'border-backrooms-yellow bg-backrooms-yellow text-black font-bold shadow' 
                   : 'border-backrooms-border bg-black/60 text-gray-400 hover:text-white'"
@@ -67,8 +85,8 @@ const handleDownloadAlert = () => {
                 <span>{{ localeStore.t('GIỚI THIỆU GAME', 'GAME OVERVIEW') }}</span>
               </button>
               <button
-                @click="activeOverviewTab = 'gameplay'"
-                class="px-3.5 py-2 border text-sm font-mono uppercase tracking-wider transition cursor-pointer flex items-center gap-1.5"
+                @click="switchOverviewTab('gameplay')"
+                class="tactile-btn px-3.5 py-2 border text-sm font-mono uppercase tracking-wider cursor-pointer flex items-center gap-1.5"
                 :class="activeOverviewTab === 'gameplay' 
                   ? 'border-backrooms-yellow bg-backrooms-yellow text-black font-bold shadow' 
                   : 'border-backrooms-border bg-black/60 text-gray-400 hover:text-white'"
@@ -94,16 +112,18 @@ const handleDownloadAlert = () => {
               </p>
             </div>
 
-            <div class="grid grid-cols-1 gap-2">
+            <!-- Bencho Bento Mini-Grid cho các điểm nhấn chính -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div 
                 v-for="(item, hIdx) in overview.intro.highlights" 
                 :key="hIdx"
-                class="p-2.5 bg-black/50 border border-backrooms-border/70 space-y-0.5"
+                class="p-3 bg-black/55 border border-backrooms-border/70 space-y-1 hover:border-backrooms-yellow/40 transition-colors"
+                :class="hIdx === 0 && overview.intro.highlights.length % 2 === 1 ? 'sm:col-span-2 bg-backrooms-surface/40 border-backrooms-yellow/30' : ''"
               >
-                <span class="text-[11px] font-bold text-backrooms-yellow uppercase block">
+                <span class="text-[11px] font-bold text-backrooms-yellow uppercase tracking-wider block">
                   {{ item.label }}
                 </span>
-                <span class="text-xs sm:text-sm text-gray-200 block">
+                <span class="text-xs sm:text-sm text-gray-200 block leading-snug">
                   {{ item.value }}
                 </span>
               </div>
@@ -187,10 +207,10 @@ const handleDownloadAlert = () => {
             class="absolute inset-0 w-full h-full object-cover animate-load-image"
           />
 
-          <!-- Dải gradient đen cùng dòng chữ chỉ xuất hiện khi hover, nằm sát dưới đáy TRONG hình -->
+          <!-- Dải Smoky Glass HUD caption nằm sát dưới đáy hình khi hover -->
           <div 
             v-if="screens[activeGameplayIndex].imageUrl"
-            class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/80 to-transparent pt-8 pb-2.5 px-3.5 text-left z-10 space-y-1 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none"
+            class="absolute inset-x-3 bottom-3 tactical-hud-glass border border-backrooms-yellow/25 py-2.5 px-3.5 text-left z-10 space-y-1 opacity-0 group-hover:opacity-100 transition-opacity duration-250 pointer-events-none"
           >
             <div class="flex items-center gap-2">
               <span class="inline-block px-2 py-0.5 bg-backrooms-rec/90 text-white font-mono text-[11px] tracking-wider uppercase">
@@ -200,7 +220,7 @@ const handleDownloadAlert = () => {
                 {{ screens[activeGameplayIndex].title }}
               </h3>
             </div>
-            <p class="text-xs sm:text-sm text-gray-300 font-mono line-clamp-1 drop-shadow">
+            <p class="text-xs sm:text-sm text-gray-300 font-mono line-clamp-1">
               {{ screens[activeGameplayIndex].description }}
             </p>
           </div>
@@ -232,13 +252,13 @@ const handleDownloadAlert = () => {
           <button
             v-for="(screen, sIdx) in screens"
             :key="screen.id"
-            @click="activeGameplayIndex = sIdx"
-            class="p-2 border text-left transition cursor-pointer flex flex-col justify-between space-y-1"
+            @click="selectGameplayScreen(sIdx)"
+            class="tactile-btn p-2.5 border text-left cursor-pointer flex flex-col justify-between space-y-1"
             :class="activeGameplayIndex === sIdx
               ? 'border-backrooms-yellow bg-backrooms-yellow/15 text-white'
               : 'border-backrooms-border bg-black/40 text-gray-400 hover:border-gray-500 hover:text-gray-200'"
           >
-            <span class="text-[11px] font-mono text-backrooms-yellow block uppercase">
+            <span class="text-[11px] font-mono text-backrooms-yellow block uppercase tabular-nums">
               0{{ sIdx + 1 }}. {{ screen.tag }}
             </span>
             <span class="text-xs sm:text-sm font-mono font-bold leading-tight line-clamp-1">

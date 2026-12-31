@@ -14,7 +14,7 @@ import {
 } from 'lucide-vue-next'
 import type { AdminUser } from '../../types/admin'
 import { formatVND, formatDate } from '../../utils/formatters'
-import DataLoading from '../common/DataLoading.vue'
+import AdminTableSkeleton from '../common/AdminTableSkeleton.vue'
 import { useLocaleStore } from '../../stores/locale'
 import { useAuthStore } from '../../stores/auth'
 
@@ -233,10 +233,10 @@ const getStatusBadge = (status: string) => {
       <span>{{ localeStore.t(`Kết quả khớp với từ khóa "${searchQuery}"`, `Results matching "${searchQuery}"`) }}</span>
     </div>
 
-    <!-- Bảng Dữ Liệu (Responsive Data Table) -->
-    <div class="border border-[#1f2533] rounded-lg overflow-x-auto">
+    <!-- Bảng Dữ Liệu (BoardUI sticky header + skeleton) -->
+    <div class="border border-[#1f2533] rounded-lg overflow-x-auto max-h-[68vh]">
       <table class="w-full text-left text-xs border-collapse">
-        <thead class="bg-[#0b0e14] border-b border-[#1f2533] text-slate-400 uppercase tracking-wider font-semibold">
+        <thead class="board-sticky-thead border-b border-[#1f2533] text-slate-400 font-mono uppercase tracking-wider font-semibold">
           <tr>
             <th class="py-3 px-4">{{ localeStore.t('Tài Khoản / Email', 'Account / Email') }}</th>
             <th class="py-3 px-3">{{ localeStore.t('Trạng Thái', 'Status') }}</th>
@@ -251,14 +251,8 @@ const getStatusBadge = (status: string) => {
         <tbody class="divide-y divide-[#181d28]">
           <!-- TRẠNG THÁI ĐANG TẢI DỮ LIỆU BẢNG -->
           <tr v-if="isLoading">
-            <td colspan="7" class="py-12">
-              <DataLoading
-                mode="admin"
-                size="md"
-                :text="localeStore.t('Đang đồng bộ danh sách tài khoản...', 'Syncing account list...')"
-                :sub-text="localeStore.t('Tra cứu thông tin quyền hạn, số dư nạp và túi đồ...', 'Fetching permissions, spending and inventory...')"
-                min-height="160px"
-              />
+            <td colspan="7" class="p-4">
+              <AdminTableSkeleton :rows="6" :columns="7" />
             </td>
           </tr>
 

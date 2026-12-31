@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { Users, ChevronRight } from 'lucide-vue-next'
 import type { GameCharacter } from '../../types/home'
 import { useLocaleStore } from '../../stores/locale'
+import { runViewTransition } from '../../utils/viewTransition'
 import ScpSectionHeader from '../common/ScpSectionHeader.vue'
 
 const localeStore = useLocaleStore()
@@ -13,6 +14,13 @@ const props = defineProps<{
 
 // Bộ điều khiển chuyển đổi giữa các Nhân vật (Character Dossiers)
 const activeCharacter = ref<GameCharacter>(props.characters[0])
+
+const selectCharacter = (char: GameCharacter) => {
+  if (activeCharacter.value?.id === char.id) return
+  runViewTransition(() => {
+    activeCharacter.value = char
+  })
+}
 
 watch(() => props.characters, (newChars) => {
   if (newChars && newChars.length > 0) {
@@ -25,7 +33,7 @@ watch(() => props.characters, (newChars) => {
   <!-- =========================================================================
        SECTION 4: HỒ SƠ ĐỐI TƯỢNG & THỰC THỂ (CHARACTER & ENTITY ARCHIVES)
        ========================================================================= -->
-  <section class="border-2 border-backrooms-border bg-backrooms-surface p-5 sm:p-6 space-y-6">
+  <section class="border border-backrooms-border bg-backrooms-surface/95 p-5 sm:p-6 space-y-6 shadow-[inset_0_1px_0_rgba(250,239,168,0.08)]">
     <ScpSectionHeader 
       :title="localeStore.t('HỒ SƠ ĐỐI TƯỢNG & THỰC THỂ HIỆN HỮU', 'CHARACTER & ENTITY DOSSIERS')"
       :icon="Users"
@@ -36,8 +44,8 @@ watch(() => props.characters, (newChars) => {
       <button
         v-for="char in characters"
         :key="char.id"
-        @click="activeCharacter = char"
-        class="px-4 py-2 border text-sm sm:text-base font-mono uppercase tracking-wider transition cursor-pointer flex items-center gap-2"
+        @click="selectCharacter(char)"
+        class="tactile-btn px-4 py-2 border text-sm sm:text-base font-mono uppercase tracking-wider cursor-pointer flex items-center gap-2"
         :class="activeCharacter.id === char.id
           ? 'border-backrooms-yellow bg-backrooms-yellow text-black font-bold shadow-md'
           : 'border-backrooms-border bg-backrooms-dark text-gray-400 hover:text-white hover:border-gray-500'"

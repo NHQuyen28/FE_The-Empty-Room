@@ -81,11 +81,11 @@ const orderBreakdown = computed(() => {
 
 <template>
   <!-- =========================================================================
-       KHỐI 3: TỶ LỆ NGƯỜI DÙNG NẠP TIỀN & PHÂN BỔ TRẠNG THÁI ĐƠN HÀNG (4 TRẠNG THÁI)
+       KHỐI 3: BENCHO 5-7 BENTO — TỶ LỆ NGƯỜI DÙNG NẠP TIỀN & TRẠNG THÁI ĐƠN HÀNG
        ========================================================================= -->
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-    <!-- Card 1: Tỷ Lệ Người Dùng Nạp Tiền -->
-    <section class="bg-[#11141c] border border-[#222732] p-5 rounded-lg space-y-4">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Card 1 (5/12): Tỷ Lệ Người Dùng Nạp Tiền -->
+    <section class="lg:col-span-5 bg-[#11141c] border border-[#222732] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] p-5 rounded-lg space-y-4">
       <div class="border-b border-[#1f2533] pb-3 flex items-center gap-2">
         <Percent class="w-4 h-4 text-emerald-400" />
         <h2 class="text-base font-bold text-white">{{ localeStore.t('Tỷ Lệ Người Dùng Nạp Tiền', 'Paying User Rate') }}</h2>
@@ -118,11 +118,11 @@ const orderBreakdown = computed(() => {
               />
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span class="text-xl font-bold text-white">{{ safeConversionRate }}%</span>
+              <span class="text-xl font-bold font-mono tabular-nums text-white">{{ safeConversionRate }}%</span>
               <span class="text-[10px] text-slate-400 uppercase">{{ localeStore.t('Đã nạp tiền', 'Paying') }}</span>
             </div>
           </div>
-          <span class="text-xs text-slate-400 font-medium text-center">
+          <span class="text-xs font-mono tabular-nums text-slate-400 font-medium text-center">
             {{ payingStats.payingUsers }} {{ localeStore.t('trong tổng', 'of') }} {{ payingStats.totalUsers }} {{ localeStore.t('người dùng', 'users') }}
           </span>
         </div>
@@ -135,7 +135,7 @@ const orderBreakdown = computed(() => {
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
                 <span>{{ localeStore.t('Người dùng đã nạp tiền:', 'Paying users:') }}</span>
               </span>
-              <span class="font-bold text-white whitespace-nowrap">{{ payingStats.payingUsers }} {{ localeStore.t('người', 'users') }}</span>
+              <span class="font-bold font-mono tabular-nums text-white whitespace-nowrap">{{ payingStats.payingUsers }} {{ localeStore.t('người', 'users') }}</span>
             </div>
 
             <div class="flex items-center justify-between gap-2 text-xs">
@@ -143,26 +143,26 @@ const orderBreakdown = computed(() => {
                 <span class="w-2.5 h-2.5 rounded-full bg-[#1e2433] border border-slate-600 shrink-0"></span>
                 <span>{{ localeStore.t('Người dùng chưa nạp tiền:', 'Free users:') }}</span>
               </span>
-              <span class="font-bold text-slate-400 whitespace-nowrap">{{ payingStats.freeUsers }} {{ localeStore.t('người', 'users') }}</span>
+              <span class="font-bold font-mono tabular-nums text-slate-400 whitespace-nowrap">{{ payingStats.freeUsers }} {{ localeStore.t('người', 'users') }}</span>
             </div>
           </div>
 
           <div class="p-2.5 bg-[#141822] rounded space-y-1.5 text-xs">
             <div class="flex items-center justify-between gap-2">
               <span class="text-slate-300">{{ localeStore.t('TB chi tiêu / người nạp:', 'ARPPU:') }}</span>
-              <span class="font-bold text-amber-300 whitespace-nowrap">{{ formatVND(payingStats.arppu) }}</span>
+              <span class="font-bold font-mono tabular-nums text-amber-300 whitespace-nowrap">{{ formatVND(payingStats.arppu) }}</span>
             </div>
             <div class="flex items-center justify-between gap-2">
               <span class="text-slate-400">{{ localeStore.t('TB chi tiêu / mỗi user:', 'Avg spend / user:') }}</span>
-              <span class="font-bold text-sky-300 whitespace-nowrap">{{ formatVND(payingStats.avgSpendPerUser ?? 0) }}</span>
+              <span class="font-bold font-mono tabular-nums text-sky-300 whitespace-nowrap">{{ formatVND(payingStats.avgSpendPerUser ?? 0) }}</span>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Card 2: Phân Bổ Trạng Thái Đơn Hàng (Tách riêng failed & cancel) -->
-    <section class="bg-[#11141c] border border-[#222732] p-5 rounded-lg space-y-4">
+    <!-- Card 2 (7/12): Phân Bổ Trạng Thái Đơn Hàng (Tách riêng failed & cancel) -->
+    <section class="lg:col-span-7 bg-[#11141c] border border-[#222732] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] p-5 rounded-lg space-y-4">
       <div class="border-b border-[#1f2533] pb-3 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <PieChart class="w-4 h-4 text-amber-400" />
@@ -200,9 +200,9 @@ const orderBreakdown = computed(() => {
                 <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="item.dotClass"></span>
                 <span class="truncate">{{ item.label }}</span>
               </span>
-              <div class="flex items-center gap-2 font-mono shrink-0">
+              <div class="flex items-center gap-2 font-mono tabular-nums shrink-0">
                 <span class="font-bold" :class="item.textClass">{{ item.count }} {{ localeStore.t('đơn', 'orders') }}</span>
-                <span class="text-[11px] text-slate-400 w-12 text-right">({{ item.percent }}%)</span>
+                <span class="text-[11px] text-slate-400 w-14 text-right">({{ item.percent }}%)</span>
               </div>
             </div>
             <div class="w-full h-1.5 rounded-full bg-[#181d28] overflow-hidden">

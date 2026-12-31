@@ -33,7 +33,8 @@ import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
 import { formatDateTimeSeconds } from '../../utils/formatters'
 import { API_ERROR_CODES, getApiErrorMessage, getErrorCode } from '../../utils/apiErrors'
-import DataLoading from '../../components/common/DataLoading.vue'
+import { runViewTransition } from '../../utils/viewTransition'
+import AdminTableSkeleton from '../../components/common/AdminTableSkeleton.vue'
 import AdminConfirmModal from '../../components/admin/AdminConfirmModal.vue'
 
 const localeStore = useLocaleStore()
@@ -42,6 +43,12 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 
 // Active Main Tab (Default: Tab 1 - Generation Logs)
 const activeTab = ref<'logs' | 'bank'>('logs')
+const switchMainTab = (tab: 'logs' | 'bank') => {
+  if (activeTab.value === tab) return
+  runViewTransition(() => {
+    activeTab.value = tab
+  })
+}
 
 // Toast Notification (z-[80], matches AdminTicketsView / AdminStoreView)
 const toastMessage = ref<{ type: 'success' | 'info' | 'error'; text: string } | null>(null)
@@ -387,7 +394,7 @@ const getTriggerBadge = (triggerType: string) => {
     case 'STARTUP_SEED':
       return {
         label: localeStore.t('Khởi động hệ thống', 'Startup Seed'),
-        cls: 'bg-purple-950/70 text-purple-300 border-purple-600/50'
+        cls: 'bg-cyan-950/60 text-cyan-300 border-cyan-700/50'
       }
     case 'MANUAL_ADMIN':
       return {
@@ -921,9 +928,9 @@ onUnmounted(() => {
       <div class="px-4 sm:px-5 pt-3 border-b border-[#222732] bg-[#141822] flex flex-wrap items-center gap-2 font-mono text-xs">
         <button
           type="button"
-          @click="activeTab = 'logs'"
+          @click="switchMainTab('logs')"
           :class="[
-            'px-4 py-2.5 rounded-t border-t-2 border-x font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2',
+            'tactile-btn px-4 py-2.5 rounded-t border-t-2 border-x font-bold uppercase tracking-wider cursor-pointer inline-flex items-center gap-2',
             activeTab === 'logs'
               ? 'border-t-amber-400 border-x-[#222732] bg-[#11141c] text-amber-400 -mb-px'
               : 'border-transparent text-zinc-400 hover:text-white'
@@ -931,16 +938,16 @@ onUnmounted(() => {
         >
           <History class="w-4 h-4" />
           <span>{{ localeStore.t('Nhật Ký Gen Câu Hỏi', 'Generation Logs') }}</span>
-          <span class="px-1.5 py-0.5 rounded bg-[#181d28] border border-[#262c3b] text-[10px] text-zinc-300">
+          <span class="px-1.5 py-0.5 rounded bg-[#181d28] border border-[#262c3b] text-[10px] tabular-nums text-zinc-300">
             {{ logsTotalItems }}
           </span>
         </button>
 
         <button
           type="button"
-          @click="activeTab = 'bank'"
+          @click="switchMainTab('bank')"
           :class="[
-            'px-4 py-2.5 rounded-t border-t-2 border-x font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2',
+            'tactile-btn px-4 py-2.5 rounded-t border-t-2 border-x font-bold uppercase tracking-wider cursor-pointer inline-flex items-center gap-2',
             activeTab === 'bank'
               ? 'border-t-amber-400 border-x-[#222732] bg-[#11141c] text-amber-400 -mb-px'
               : 'border-transparent text-zinc-400 hover:text-white'
@@ -948,7 +955,7 @@ onUnmounted(() => {
         >
           <BookOpen class="w-4 h-4" />
           <span>{{ localeStore.t('Danh Sách Câu Hỏi', 'Question Bank') }}</span>
-          <span class="px-1.5 py-0.5 rounded bg-[#181d28] border border-[#262c3b] text-[10px] text-zinc-300">
+          <span class="px-1.5 py-0.5 rounded bg-[#181d28] border border-[#262c3b] text-[10px] tabular-nums text-zinc-300">
             {{ questionsTotalItems }}
           </span>
         </button>
@@ -1008,10 +1015,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Logs Table -->
-        <div class="overflow-x-auto">
+        <!-- Logs Table (BoardUI sticky header + skeleton) -->
+        <div class="overflow-x-auto max-h-[68vh]">
           <table class="w-full text-left text-xs text-zinc-300 border-collapse">
-            <thead class="bg-[#141822] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
+            <thead class="board-sticky-thead text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
               <tr>
                 <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Thời Gian (UTC+7) & Thời Lượng', 'Timestamp (UTC+7) & Duration') }}</th>
                 <th class="py-3.5 px-3 font-semibold">{{ localeStore.t('Nguồn Kích Hoạt & Model', 'Trigger & Model') }}</th>
@@ -1024,13 +1031,8 @@ onUnmounted(() => {
 
             <tbody class="divide-y divide-[#1c2230]">
               <tr v-if="isLoadingLogs">
-                <td colspan="6" class="py-12">
-                  <DataLoading
-                    mode="admin"
-                    size="md"
-                    :text="localeStore.t('Đang tải nhật ký gen câu hỏi...', 'Loading generation logs...')"
-                    min-height="150px"
-                  />
+                <td colspan="6" class="p-4">
+                  <AdminTableSkeleton :rows="5" :columns="6" />
                 </td>
               </tr>
 
@@ -1293,10 +1295,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Question Bank Table -->
-        <div class="overflow-x-auto">
+        <!-- Question Bank Table (BoardUI sticky header + skeleton) -->
+        <div class="overflow-x-auto max-h-[68vh]">
           <table class="w-full text-left text-xs text-zinc-300 border-collapse">
-            <thead class="bg-[#141822] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
+            <thead class="board-sticky-thead text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
               <tr>
                 <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Câu Hỏi & 4 Đáp Án', 'Question & Options') }}</th>
                 <th class="py-3.5 px-3 font-semibold text-center">{{ localeStore.t('Trạng Thái', 'Status') }}</th>
@@ -1308,13 +1310,8 @@ onUnmounted(() => {
 
             <tbody class="divide-y divide-[#1c2230]">
               <tr v-if="isLoadingQuestions">
-                <td colspan="5" class="py-12">
-                  <DataLoading
-                    mode="admin"
-                    size="md"
-                    :text="localeStore.t('Đang tải danh sách câu hỏi trong kho...', 'Loading question bank...')"
-                    min-height="150px"
-                  />
+                <td colspan="5" class="p-4">
+                  <AdminTableSkeleton :rows="5" :columns="5" />
                 </td>
               </tr>
 

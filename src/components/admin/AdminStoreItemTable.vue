@@ -17,7 +17,7 @@ import {
 import type { AdminStoreItem } from '../../types/admin'
 import { formatVND } from '../../utils/formatters'
 import { getSkinDefaultImage, handleSkinImageError } from '../../utils/skinImages'
-import DataLoading from '../common/DataLoading.vue'
+import AdminTableSkeleton from '../common/AdminTableSkeleton.vue'
 import { useLocaleStore } from '../../stores/locale'
 
 const localeStore = useLocaleStore()
@@ -218,10 +218,10 @@ const goToPage = (page: number) => {
       </div>
     </div>
 
-    <!-- VIEW 1: TABLE MODE -->
-    <div v-if="viewMode === 'table'" class="overflow-x-auto">
+    <!-- VIEW 1: TABLE MODE (BoardUI sticky header + skeleton) -->
+    <div v-if="viewMode === 'table'" class="overflow-x-auto max-h-[68vh]">
       <table class="w-full text-left text-sm text-zinc-300 border-collapse">
-        <thead class="bg-[#141822] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
+        <thead class="board-sticky-thead text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
           <tr>
             <th class="py-3.5 px-4 font-semibold">{{ localeStore.t('Tên Trang Phục & Mã Key', 'Skin Name & Key') }}</th>
             <th class="py-3.5 px-4 font-semibold text-right">{{ localeStore.t('Đơn Giá', 'Price') }}</th>
@@ -234,14 +234,8 @@ const goToPage = (page: number) => {
         <tbody class="divide-y divide-[#1c2230]">
           <!-- TRẠNG THÁI ĐANG TẢI DỮ LIỆU KHO SKIN -->
           <tr v-if="isLoading">
-            <td colspan="6" class="py-12">
-              <DataLoading
-                mode="admin"
-                size="md"
-                :text="localeStore.t('Đang đồng bộ kho trang phục...', 'Syncing character skins...')"
-                :sub-text="localeStore.t('Truy xuất danh mục vật phẩm và đơn giá...', 'Fetching items and prices...')"
-                min-height="160px"
-              />
+            <td colspan="6" class="p-4">
+              <AdminTableSkeleton :rows="6" :columns="6" />
             </td>
           </tr>
 
@@ -361,14 +355,16 @@ const goToPage = (page: number) => {
     </div>
 
     <!-- VIEW 2: GRID 3:4 CARDS MODE -->
-    <div v-else-if="isLoading" class="p-12">
-      <DataLoading
-        mode="admin"
-        size="md"
-        :text="localeStore.t('Đang đồng bộ kho skin trang phục...', 'Syncing character skins...')"
-        :sub-text="localeStore.t('Truy xuất danh mục vật phẩm và đơn giá...', 'Fetching items and prices...')"
-        min-height="220px"
-      />
+    <div v-else-if="isLoading" class="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-5">
+      <div
+        v-for="n in 4"
+        :key="`sk-${n}`"
+        class="bg-[#141822] border border-[#222732] rounded-lg overflow-hidden p-3 space-y-3"
+      >
+        <div class="aspect-[3/4] w-full rounded board-skeleton"></div>
+        <div class="h-4 w-2/3 rounded board-skeleton"></div>
+        <div class="h-3.5 w-1/2 rounded board-skeleton opacity-60"></div>
+      </div>
     </div>
 
     <div v-else class="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-5">

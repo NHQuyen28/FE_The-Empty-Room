@@ -1,7 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { nextTick } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { isLocalDevMode } from '../utils/env'
 import { getStoredAuthToken, getStoredAuthUser } from '../utils/authStorage'
+import { prefersReducedMotion, supportsViewTransitions } from '../utils/viewTransition'
 
 const routes = [
   { 
@@ -273,7 +275,43 @@ export const updateDocumentTitle = (meta?: Record<string, any>) => {
   document.title = rawTitle || 'The Empty Room'
 }
 
-// Cập nhật tiêu đề tab trình duyệt theo ngôn ngữ hiện tại (VN/EN)
+// Transitions.dev: View Transitions API mượt khi chuyển trang chính
+let resolveRouteVt: (() => void) | null = null
+
+router.beforeResolve((to, from) => {
+  if (!from.name || to.path === from.path) return
+  if (to.query.code || to.query.orderCode || to.query.payment) return
+  if (!supportsViewTransitions() || prefersReducedMotion()) return
+
+  return new Promise<void>((resolve) => {
+    try {
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => Promise<void>) => unknown
+      }
+      doc.startViewTransition?.(() => {
+        resolve()
+        return new Promise<void>((done) => {
+          resolveRouteVt = done
+          setTimeout(() => {
+            if (resolveRouteVt === done) {
+              resolveRouteVt = null
+              done()
+            }
+          }, 120)
+        })
+      })
+    } catch {
+      resolve()
+    }
+  })
+})
+
+// Cập nhật tiêu đề tab trình duyệt theo ngôn ngữ hiện tại (VN/EN) & hoàn tất View Transition
 router.afterEach((to) => {
   updateDocumentTitle(to.meta)
+  if (resolveRouteVt) {
+    const done = resolveRouteVt
+    resolveRouteVt = null
+    void nextTick(() => done())
+  }
 })

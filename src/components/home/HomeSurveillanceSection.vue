@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { Radio, AlertTriangle, Camera, Image as ImageIcon, ScrollText } from 'lucide-vue-next'
 import type { CameraFeed } from '../../types/home'
 import { useLocaleStore } from '../../stores/locale'
+import { runViewTransition } from '../../utils/viewTransition'
 import ScpSectionHeader from '../common/ScpSectionHeader.vue'
 
 const localeStore = useLocaleStore()
@@ -13,6 +14,13 @@ const props = defineProps<{
 
 // Bộ điều khiển chuyển đổi giữa các Camera giám sát (CCTV Feeds)
 const activeCam = ref<CameraFeed>(props.feeds[0])
+
+const selectCam = (cam: CameraFeed) => {
+  if (activeCam.value?.id === cam.id) return
+  runViewTransition(() => {
+    activeCam.value = cam
+  })
+}
 
 watch(() => props.feeds, (newFeeds) => {
   if (newFeeds && newFeeds.length > 0) {
@@ -25,7 +33,7 @@ watch(() => props.feeds, (newFeeds) => {
   <!-- =========================================================================
        SECTION 3: KÊNH CAMERA GIÁM SÁT TRỰC TUYẾN & NHẬT KÝ THỰC ĐỊA (CCTV TERMINAL)
        ========================================================================= -->
-  <section class="border-2 border-backrooms-border bg-backrooms-surface p-5 sm:p-6 space-y-6">
+  <section class="border border-backrooms-border bg-backrooms-surface/95 p-5 sm:p-6 space-y-6 shadow-[inset_0_1px_0_rgba(250,239,168,0.08)]">
     <ScpSectionHeader 
       :title="localeStore.t('KÊNH CAMERA GIÁM SÁT & NHẬT KÝ THỰC ĐỊA', 'SURVEILLANCE CAMERAS & FIELD LOGS')"
       :icon="Camera"
@@ -41,8 +49,8 @@ watch(() => props.feeds, (newFeeds) => {
             <button
               v-for="cam in feeds"
               :key="cam.id"
-              @click="activeCam = cam"
-              class="px-3 py-1.5 border text-xs sm:text-sm font-mono transition cursor-pointer"
+              @click="selectCam(cam)"
+              class="tactile-btn px-3 py-1.5 border text-xs sm:text-sm font-mono cursor-pointer"
               :class="activeCam.id === cam.id 
                 ? 'border-backrooms-yellow bg-backrooms-yellow text-black font-bold shadow' 
                 : 'border-backrooms-border bg-backrooms-dark text-gray-400 hover:text-white hover:border-gray-500'"
@@ -54,12 +62,12 @@ watch(() => props.feeds, (newFeeds) => {
 
         <!-- Màn hình CCTV Viewport (Tỉ lệ 16:9, không bị kéo giãn) -->
         <div class="relative w-full border-4 border-backrooms-carpet bg-black aspect-video overflow-hidden flex items-center justify-center shadow-2xl">
-          <!-- Overlay Camera HUD Header -->
-          <div class="absolute top-3 left-3 text-xs sm:text-sm font-mono text-backrooms-yellow z-20 flex items-center gap-2">
-            <Radio class="w-4 h-4 text-backrooms-rec" />
+          <!-- Overlay Camera HUD Header (Smoky Tactical Glass pills) -->
+          <div class="absolute top-3 left-3 px-2.5 py-1 tactical-hud-glass border border-backrooms-yellow/25 text-xs font-mono text-backrooms-yellow z-20 flex items-center gap-2">
+            <Radio class="w-3.5 h-3.5 text-backrooms-rec animate-pulse" />
             <span>{{ localeStore.t('LUỒNG:', 'FEED:') }} {{ activeCam.id }} [{{ activeCam.status }}]</span>
           </div>
-          <div class="absolute top-3 right-3 text-xs sm:text-sm font-mono text-gray-400 z-20 hidden sm:block">
+          <div class="absolute top-3 right-3 px-2.5 py-1 tactical-hud-glass border border-backrooms-border/80 text-xs font-mono text-gray-300 z-20 hidden sm:block">
             {{ localeStore.t('VỊ TRÍ:', 'LOC:') }} {{ activeCam.location }}
           </div>
 
@@ -96,11 +104,11 @@ watch(() => props.feeds, (newFeeds) => {
           </div>
 
 
-          <div class="absolute bottom-3 left-3 text-xs text-gray-500 font-mono">
+          <div class="absolute bottom-3 left-3 px-2 py-0.5 tactical-hud-glass border border-backrooms-border/60 text-[11px] text-gray-300 font-mono z-20">
             {{ localeStore.t('ĐỐI TƯỢNG: KANE', 'SUBJECT: KANE') }}
           </div>
-          <div class="absolute bottom-3 right-3 text-xs text-gray-500 font-mono hidden sm:block">
-            60 FPS - 1080P ANALOG
+          <div class="absolute bottom-3 right-3 px-2 py-0.5 tactical-hud-glass border border-backrooms-border/60 text-[11px] text-gray-300 font-mono tabular-nums z-20 hidden sm:block">
+            60 FPS · 1080P ANALOG
           </div>
         </div>
       </div>

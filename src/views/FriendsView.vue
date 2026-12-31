@@ -14,8 +14,6 @@ import {
   Inbox,
   RefreshCw,
   Ticket,
-  CheckCircle2,
-  AlertCircle,
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +27,8 @@ import { ticketService } from '../services/ticketService'
 import { useAuthStore } from '../stores/auth'
 import { useFriendsStore } from '../stores/friends'
 import { useLocaleStore } from '../stores/locale'
+import { useToastStore } from '../stores/toast'
+import { runViewTransition } from '../utils/viewTransition'
 import { formatDate, formatLastSeen } from '../utils/formatters'
 import { getApiErrorMessage } from '../utils/apiErrors'
 import type { FriendItem, FriendRequestItem, FriendSearchItem } from '../types/friend'
@@ -37,19 +37,21 @@ import type { SendTicketToFriendResponse, TicketTransferItem } from '../types/ti
 const authStore = useAuthStore()
 const friendsStore = useFriendsStore()
 const localeStore = useLocaleStore()
+const toastStore = useToastStore()
 
 type ActiveTab = 'friends' | 'requests' | 'find' | 'history'
 const activeTab = ref<ActiveTab>('friends')
 
-// Toast notification
-const toast = ref<{ type: 'success' | 'info' | 'error'; text: string } | null>(null)
-let toastTimer: ReturnType<typeof setTimeout> | null = null
+const switchTab = (tab: ActiveTab) => {
+  if (activeTab.value === tab) return
+  runViewTransition(() => {
+    activeTab.value = tab
+  })
+}
+
+// Kobra global stacked toast
 const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
-  if (toastTimer) clearTimeout(toastTimer)
-  toast.value = { type, text }
-  toastTimer = setTimeout(() => {
-    toast.value = null
-  }, 4500)
+  toastStore.push({ variant: type, message: text })
 }
 
 // Per-item action busy lock (anti-double-submit)
@@ -486,7 +488,6 @@ onUnmounted(() => {
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
   }
-  if (toastTimer) clearTimeout(toastTimer)
   if (friendSearchTimer) clearTimeout(friendSearchTimer)
   if (findSearchTimer) clearTimeout(findSearchTimer)
 })
@@ -494,45 +495,8 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full px-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-16 mx-auto space-y-6 py-4 pb-16 font-terminal">
-    <!-- Floating Toast (top-right below sticky header) -->
-    <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="opacity-0 -translate-y-2"
-      enter-to-class="opacity-100 translate-y-0"
-      leave-active-class="transition duration-150 ease-in"
-      leave-from-class="opacity-100 translate-y-0"
-      leave-to-class="opacity-0 -translate-y-2"
-    >
-      <div
-        v-if="toast"
-        :class="[
-          'fixed top-16 right-4 sm:right-5 z-[60] max-w-[calc(100vw-2rem)] sm:max-w-md p-3.5 border-2 shadow-2xl flex items-start gap-2.5 font-mono text-xs backdrop-blur',
-          toast.type === 'success'
-            ? 'bg-emerald-950/95 border-emerald-500/80 text-emerald-100'
-            : toast.type === 'error'
-              ? 'bg-red-950/95 border-red-500/80 text-red-100'
-              : 'bg-sky-950/95 border-sky-500/80 text-sky-100'
-        ]"
-      >
-        <CheckCircle2 v-if="toast.type === 'success'" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-        <AlertCircle
-          v-else
-          class="w-4 h-4 shrink-0 mt-0.5"
-          :class="toast.type === 'error' ? 'text-red-400' : 'text-sky-400'"
-        />
-        <span class="flex-1 leading-relaxed">{{ toast.text }}</span>
-        <button
-          type="button"
-          @click="toast = null"
-          class="text-gray-400 hover:text-white cursor-pointer shrink-0"
-        >
-          <X class="w-4 h-4" />
-        </button>
-      </div>
-    </Transition>
-
     <!-- MAIN RETRO DOSSIER CONTAINER -->
-    <div class="border-2 border-backrooms-border bg-backrooms-surface shadow-2xl overflow-hidden">
+    <div class="border border-backrooms-border bg-backrooms-surface/95 shadow-2xl overflow-hidden">
       <!-- Page Header -->
       <div class="p-5 sm:p-7 border-b-2 border-backrooms-border bg-backrooms-dark/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div class="space-y-1.5">
@@ -586,9 +550,9 @@ onUnmounted(() => {
       <div class="px-4 sm:px-7 pt-3 bg-backrooms-dark/40 border-b border-backrooms-border flex flex-wrap gap-1.5 font-mono text-xs">
         <button
           type="button"
-          @click="activeTab = 'friends'"
+          @click="switchTab('friends')"
           :class="[
-            'px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider transition cursor-pointer inline-flex items-center gap-2',
+            'tactile-btn px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider cursor-pointer inline-flex items-center gap-2',
             activeTab === 'friends'
               ? 'border-t-backrooms-yellow border-x-backrooms-border bg-backrooms-surface text-backrooms-yellow -mb-px'
               : 'border-transparent text-gray-400 hover:text-white'
@@ -596,16 +560,16 @@ onUnmounted(() => {
         >
           <Users class="w-3.5 h-3.5" />
           <span>{{ localeStore.t('Bạn bè', 'Friends') }}</span>
-          <span class="px-1.5 py-0.5 bg-backrooms-dark border border-backrooms-border text-[10px] text-gray-300">
+          <span class="px-1.5 py-0.5 bg-backrooms-dark border border-backrooms-border text-[10px] tabular-nums text-gray-300">
             {{ friendsTotalItems }}
           </span>
         </button>
 
         <button
           type="button"
-          @click="activeTab = 'requests'"
+          @click="switchTab('requests')"
           :class="[
-            'px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider transition cursor-pointer inline-flex items-center gap-2',
+            'tactile-btn px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider cursor-pointer inline-flex items-center gap-2',
             activeTab === 'requests'
               ? 'border-t-backrooms-yellow border-x-backrooms-border bg-backrooms-surface text-backrooms-yellow -mb-px'
               : 'border-transparent text-gray-400 hover:text-white'
@@ -615,7 +579,7 @@ onUnmounted(() => {
           <span>{{ localeStore.t('Lời mời', 'Requests') }}</span>
           <span
             v-if="friendsStore.incomingCount > 0"
-            class="px-1.5 py-0.5 bg-backrooms-yellow text-black text-[10px] font-extrabold leading-none"
+            class="px-1.5 py-0.5 bg-backrooms-yellow text-black text-[10px] tabular-nums font-extrabold leading-none"
           >
             {{ friendsStore.incomingCount }}
           </span>
@@ -623,9 +587,9 @@ onUnmounted(() => {
 
         <button
           type="button"
-          @click="activeTab = 'find'"
+          @click="switchTab('find')"
           :class="[
-            'px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider transition cursor-pointer inline-flex items-center gap-2',
+            'tactile-btn px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider cursor-pointer inline-flex items-center gap-2',
             activeTab === 'find'
               ? 'border-t-backrooms-yellow border-x-backrooms-border bg-backrooms-surface text-backrooms-yellow -mb-px'
               : 'border-transparent text-gray-400 hover:text-white'
@@ -637,9 +601,9 @@ onUnmounted(() => {
 
         <button
           type="button"
-          @click="activeTab = 'history'"
+          @click="switchTab('history')"
           :class="[
-            'px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider transition cursor-pointer inline-flex items-center gap-2',
+            'tactile-btn px-3.5 py-2.5 border-t-2 border-x uppercase font-bold tracking-wider cursor-pointer inline-flex items-center gap-2',
             activeTab === 'history'
               ? 'border-t-backrooms-yellow border-x-backrooms-border bg-backrooms-surface text-backrooms-yellow -mb-px'
               : 'border-transparent text-gray-400 hover:text-white'

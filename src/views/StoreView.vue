@@ -2,12 +2,14 @@
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Shield, Eye, CreditCard, ShoppingBag, RefreshCw } from 'lucide-vue-next'
-import DataLoading from '../components/common/DataLoading.vue'
+import BentoSkeleton from '../components/common/BentoSkeleton.vue'
 import StoreCatalogSection from '../components/store/StoreCatalogSection.vue'
 import StoreInspectorModal, { type InspectorData } from '../components/store/StoreInspectorModal.vue'
 import StoreConfirmModal from '../components/store/StoreConfirmModal.vue'
 import StorePayOSModal from '../components/store/StorePayOSModal.vue'
 import RedeemTicketModal from '../components/store/RedeemTicketModal.vue'
+import { runViewTransition } from '../utils/viewTransition'
+import { usePointerGlow } from '../composables/usePointerGlow'
 
 import type { StoreItem, CheckoutPayload, PaymentResponse, PaymentStatus, PendingPaymentConflictData } from '../types/store'
 import type { MyTicketItem } from '../types/ticket'
@@ -31,6 +33,7 @@ const storeStore = useStoreStore()
 const localeStore = useLocaleStore()
 const pendingPaymentStore = usePendingPaymentStore()
 const friendsStore = useFriendsStore()
+const { onPointerMove, onPointerLeave } = usePointerGlow()
 
 // Dữ liệu Store từ Backend API hoặc dữ liệu mẫu Localhost (dịch theo VN/EN)
 const catalogItems = ref<StoreItem[]>([])
@@ -309,11 +312,15 @@ const activeInspector = computed<InspectorData | null>(() => {
 })
 
 const openItemInspector = (item: StoreItem) => {
-  activeInspectorKey.value = item.itemKey || item.id
+  runViewTransition(() => {
+    activeInspectorKey.value = item.itemKey || item.id
+  })
 }
 
 const closeInspector = () => {
-  activeInspectorKey.value = null
+  runViewTransition(() => {
+    activeInspectorKey.value = null
+  })
 }
 
 // 1. Modal Xác Nhận Thông Tin Đơn Hàng (Order Confirmation Modal)
@@ -730,13 +737,8 @@ const handleRetryPayment = async () => {
       <TerminalAlert v-if="storeError" type="error" :message="storeError" />
     </div>
 
-    <!-- Trạng thái Đang Tải -->
-    <DataLoading
-      v-if="isLoadingSkins"
-      mode="retro"
-      :text="localeStore.t('ĐANG TẢI CỬA HÀNG TRANG PHỤC...', 'LOADING CHARACTER STORE...')"
-      min-height="320px"
-    />
+    <!-- Trạng thái Đang Tải (Bencho / BoardUI Store Skeleton) -->
+    <BentoSkeleton v-if="isLoadingSkins" variant="store" />
 
     <!-- Trạng thái Trống -->
     <div
@@ -750,78 +752,98 @@ const handleRetryPayment = async () => {
     </div>
 
     <template v-else>
-      <!-- FEATURED SKIN SPOTLIGHT HERO (TRANG PHỤC TÂM ĐIỂM MỚI NHẤT) -->
-      <section v-if="featuredSkin" class="border-2 border-amber-500/40 bg-gradient-to-r from-[#11141c] via-[#141924] to-[#0c0e14] p-6 lg:p-8 rounded-lg shadow-2xl relative overflow-hidden group">
-      <div class="absolute -right-16 -bottom-16 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
+      <!-- FEATURED SKIN SPOTLIGHT HERO (Tactical Bento Spotlight — đồng bộ hệ Backrooms, không blur SaaS) -->
+      <section
+        v-if="featuredSkin"
+        class="pointer-glow-card border border-backrooms-yellow/45 bg-backrooms-surface shadow-[inset_0_1px_0_rgba(250,239,168,0.14)] overflow-hidden group"
+        @mousemove="onPointerMove"
+        @mouseleave="onPointerLeave"
+      >
+        <div class="grid grid-cols-1 lg:grid-cols-12 items-stretch relative z-10">
+          <!-- Cột Trái (7/12): Thông Tin Trang Phục Nổi Bật -->
+          <div class="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6 border-b lg:border-b-0 lg:border-r border-backrooms-border">
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="px-2.5 py-1 bg-backrooms-yellow text-black text-xs font-bold font-mono uppercase tracking-wider inline-block">
+                  {{ localeStore.t('TRANG PHỤC TÂM ĐIỂM MÙA GIẢI', 'SEASON FEATURED SKIN') }}
+                </span>
+                <span class="px-2 py-0.5 bg-backrooms-dark border border-backrooms-border text-[11px] font-mono text-gray-400 uppercase tracking-wider">
+                  KEY: {{ featuredSkin.itemKey }}
+                </span>
+              </div>
 
-      <div class="flex flex-col lg:flex-row items-center justify-between gap-8 relative z-10">
-        <!-- Cột Trái: Thông Tin Trang Phục Nổi Bật -->
-        <div class="flex-1 space-y-4">
-          <div class="flex items-center">
-            <span class="px-2.5 py-1 bg-amber-500 text-black text-xs font-bold font-mono uppercase tracking-wider inline-block shadow">
-              {{ localeStore.t('TRANG PHỤC TÂM ĐIỂM MÙA GIẢI', 'SEASON FEATURED SKIN') }}
-            </span>
+              <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold font-classic text-white tracking-wide group-hover:text-backrooms-yellow transition-colors">
+                {{ featuredSkin.name }}
+              </h1>
+
+              <p class="text-sm sm:text-base text-gray-300 leading-relaxed font-sans max-w-2xl">
+                {{ featuredSkin.description }}
+              </p>
+            </div>
+
+            <!-- Thanh Giá & Hành Động -->
+            <div class="pt-5 border-t border-backrooms-border/70 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span class="text-[10px] font-mono uppercase tracking-widest text-gray-400 block">
+                  {{ localeStore.t('GIÁ NIÊM YẾT', 'LISTED PRICE') }}
+                </span>
+                <div class="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-backrooms-yellow">
+                  {{ formatVND(featuredSkin.price) }}
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button
+                  v-if="!featuredSkin.owned"
+                  @click="handleRequestBuy({
+                    id: featuredSkin.id,
+                    itemKey: featuredSkin.itemKey,
+                    name: featuredSkin.name,
+                    price: featuredSkin.price,
+                    description: featuredSkin.description,
+                    imagePlaceholderText: featuredSkin.imagePlaceholderText,
+                    imageUrl: getSkinDefaultImage(featuredSkin),
+                    version: featuredSkin.version ?? null,
+                    updatedAt: featuredSkin.updatedAt || featuredSkin.createdAt || null
+                  })"
+                  class="tactile-btn px-6 py-2.5 bg-backrooms-yellow hover:bg-white text-black font-bold font-mono text-sm uppercase tracking-wider shadow flex items-center gap-2 cursor-pointer"
+                >
+                  <CreditCard class="w-4 h-4" />
+                  <span>{{ localeStore.t('Sở Hữu Ngay', 'Purchase Now') }}</span>
+                </button>
+                <div v-else class="px-5 py-2.5 bg-emerald-950/80 border border-emerald-500/80 text-emerald-300 text-sm font-mono font-bold flex items-center gap-2">
+                  <Shield class="w-4 h-4" />
+                  <span>{{ localeStore.t('ĐÃ CÓ TRONG TỦ ĐỒ', 'IN INVENTORY') }}</span>
+                </div>
+
+                <button
+                  @click="openItemInspector(featuredSkin)"
+                  class="tactile-btn px-4 py-2.5 bg-backrooms-dark hover:border-backrooms-yellow border border-backrooms-border text-gray-200 hover:text-white text-sm font-mono cursor-pointer flex items-center gap-1.5"
+                >
+                  <Eye class="w-4 h-4 text-backrooms-yellow" />
+                  <span>{{ localeStore.t('Chi Tiết', 'Details') }}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold font-classic text-white tracking-wide group-hover:text-amber-400 transition-colors">
-            {{ featuredSkin.name }}
-          </h1>
-
-          <p class="text-sm sm:text-base text-zinc-300 leading-relaxed font-sans max-w-2xl">
-            {{ featuredSkin.description }}
-          </p>
-
-          <!-- Nút Mua & Xem Chi Tiết -->
-          <div class="pt-4 flex flex-wrap items-center gap-4">
-            <div class="text-2xl sm:text-3xl font-bold font-mono text-amber-400">
-              {{ formatVND(featuredSkin.price) }}
-            </div>
-
-            <button
-              v-if="!featuredSkin.owned"
-              @click="handleRequestBuy({
-                id: featuredSkin.id,
-                itemKey: featuredSkin.itemKey,
-                name: featuredSkin.name,
-                price: featuredSkin.price,
-                description: featuredSkin.description,
-                imagePlaceholderText: featuredSkin.imagePlaceholderText,
-                imageUrl: getSkinDefaultImage(featuredSkin),
-                version: featuredSkin.version ?? null,
-                updatedAt: featuredSkin.updatedAt || featuredSkin.createdAt || null
-              })"
-              class="px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-black font-bold font-mono text-sm uppercase tracking-wider transition-all shadow-lg shadow-amber-400/20 flex items-center gap-2 cursor-pointer"
-            >
-              <CreditCard class="w-4 h-4" />
-              <span>{{ localeStore.t('Sở Hữu Ngay', 'Purchase Now') }}</span>
-            </button>
-            <div v-else class="px-5 py-2.5 bg-emerald-950 border border-emerald-500 text-emerald-300 text-sm font-mono font-bold flex items-center gap-2">
-              <Shield class="w-4 h-4" />
-              <span>{{ localeStore.t('ĐÃ CÓ TRONG TỦ ĐỒ', 'IN INVENTORY') }}</span>
-            </div>
-
-            <button
+          <!-- Cột Phải (5/12): Khung Trưng Bày Ảnh 3:4 -->
+          <div class="lg:col-span-5 bg-backrooms-dark/90 p-6 flex items-center justify-center">
+            <div
               @click="openItemInspector(featuredSkin)"
-              class="px-4 py-2.5 bg-[#181d28] hover:bg-[#202736] border border-[#262c3b] text-zinc-300 text-sm font-mono transition cursor-pointer flex items-center gap-1.5"
+              class="w-60 sm:w-72 aspect-[3/4] bg-black border border-backrooms-yellow/45 overflow-hidden shrink-0 shadow-2xl relative group-hover:border-backrooms-yellow transition-colors cursor-pointer"
             >
-              <Eye class="w-4 h-4 text-amber-400" />
-              <span>{{ localeStore.t('Chi Tiết', 'Details') }}</span>
-            </button>
+              <img
+                v-if="getSkinDefaultImage(featuredSkin)"
+                :src="getSkinDefaultImage(featuredSkin)"
+                :alt="featuredSkin.name"
+                class="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                @error="handleSkinImageError"
+              />
+            </div>
           </div>
         </div>
-
-        <!-- Cột Phải: Ảnh 3:4 của Skin Nổi Bật -->
-        <div class="w-64 sm:w-72 aspect-[3/4] bg-[#0c0e14] border-2 border-amber-500/50 rounded-lg overflow-hidden shrink-0 shadow-2xl relative group-hover:border-amber-400 transition-all">
-          <img
-            v-if="getSkinDefaultImage(featuredSkin)"
-            :src="getSkinDefaultImage(featuredSkin)"
-            :alt="featuredSkin.name"
-            class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            @error="handleSkinImageError"
-          />
-        </div>
-      </div>
-    </section>
+      </section>
 
       <!-- SECTION CATALOG: TẤT CẢ SKIN TRANG PHỤC NHÂN VẬT -->
       <StoreCatalogSection 

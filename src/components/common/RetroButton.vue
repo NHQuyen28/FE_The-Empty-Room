@@ -30,7 +30,7 @@ const variantClasses = computed(() => {
   <button
     :type="type"
     :disabled="disabled"
-    class="px-5 py-2.5 font-bold text-sm sm:text-base tracking-wider uppercase transition flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+    class="tactile-btn px-5 py-2.5 font-bold text-sm sm:text-base tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
     :class="variantClasses"
   >
     <slot />

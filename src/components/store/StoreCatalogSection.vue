@@ -5,8 +5,10 @@ import type { StoreItem, CheckoutPayload } from '../../types/store'
 import { formatVND } from '../../utils/formatters'
 import { getSkinDefaultImage, handleSkinImageError } from '../../utils/skinImages'
 import { useLocaleStore } from '../../stores/locale'
+import { usePointerGlow } from '../../composables/usePointerGlow'
 
 const localeStore = useLocaleStore()
+const { onPointerMove, onPointerLeave } = usePointerGlow()
 
 const props = defineProps<{
   catalogItems: StoreItem[]
@@ -48,7 +50,7 @@ const filteredItems = computed(() => {
         <button
           type="button"
           @click="emit('openRedeem')"
-          class="relative px-3.5 py-2 border border-backrooms-yellow bg-backrooms-dark hover:bg-backrooms-yellow hover:text-black text-backrooms-yellow text-xs sm:text-sm font-mono font-bold uppercase tracking-wider transition cursor-pointer inline-flex items-center gap-2 shrink-0"
+          class="tactile-btn relative px-3.5 py-2 border border-backrooms-yellow bg-backrooms-dark hover:bg-backrooms-yellow hover:text-black text-backrooms-yellow text-xs sm:text-sm font-mono font-bold uppercase tracking-wider cursor-pointer inline-flex items-center gap-2 shrink-0"
           :title="
             (ticketCount || 0) > 0
               ? localeStore.t(`Bạn đang có ${ticketCount} Vé Đổi Nhân Vật khả dụng`, `You have ${ticketCount} available Reward Ticket(s)`)
@@ -58,7 +60,7 @@ const filteredItems = computed(() => {
           <Ticket class="w-4 h-4 shrink-0" />
           <span>{{ localeStore.t('ĐỔI BẰNG VÉ', 'USE TICKET') }}</span>
           <span
-            class="px-1.5 py-0.5 text-[10px] font-mono font-extrabold leading-none"
+            class="px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-extrabold leading-none"
             :class="(ticketCount || 0) > 0 ? 'bg-emerald-400 text-black' : 'bg-backrooms-surface border border-backrooms-border text-gray-400'"
           >
             {{ ticketCount || 0 }}
@@ -78,18 +80,20 @@ const filteredItems = computed(() => {
       </div>
     </div>
 
-    <!-- Grid các vật phẩm (Thẻ đồng nhất kích thước 3:4 & nút gọn không xuống dòng) -->
-    <div v-if="filteredItems.length > 0" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+    <!-- Grid các vật phẩm (Thẻ hairline tinh tế + pointer spotlight + tabular-nums) -->
+    <div v-if="filteredItems.length > 0" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-5">
       <div 
         v-for="item in filteredItems"
         :key="item.id"
-        class="h-full border-2 border-backrooms-border bg-backrooms-surface p-4 flex flex-col justify-between gap-4 hover:border-backrooms-yellow transition group"
+        class="pointer-glow-card h-full border border-backrooms-border bg-backrooms-surface/95 p-4 flex flex-col justify-between gap-4 hover:border-backrooms-yellow/80 transition-colors group overflow-hidden"
+        @mousemove="onPointerMove"
+        @mouseleave="onPointerLeave"
       >
-        <div class="space-y-3">
+        <div class="space-y-3 relative z-10">
           <!-- Ảnh thẻ cố định tỉ lệ 3:4 để các box đồng đều nhau -->
           <div 
             @click="emit('inspect', item)"
-            class="relative aspect-[3/4] bg-black/90 border border-backrooms-border flex flex-col items-center justify-center overflow-hidden cursor-pointer group"
+            class="relative aspect-[3/4] bg-black/90 border border-backrooms-border flex flex-col items-center justify-center overflow-hidden cursor-pointer"
           >
             <img 
               v-if="getSkinDefaultImage(item)"
@@ -104,7 +108,7 @@ const filteredItems = computed(() => {
             
             <span 
               v-if="item.owned"
-              class="absolute top-2 right-2 px-2 py-0.5 bg-emerald-950 text-emerald-300 border border-emerald-500 text-xs font-mono font-bold z-10 shadow"
+              class="absolute top-2 right-2 px-2 py-0.5 tactical-hud-glass text-emerald-300 border border-emerald-500/70 text-[11px] font-mono font-bold z-10 shadow"
             >
               {{ localeStore.t('ĐÃ SỞ HỮU', 'OWNED') }}
             </span>
@@ -117,15 +121,15 @@ const filteredItems = computed(() => {
           </div>
         </div>
 
-        <div class="pt-3 border-t border-backrooms-border flex items-center justify-between gap-2">
-          <span class="text-sm sm:text-base font-bold font-mono text-backrooms-yellow whitespace-nowrap shrink-0">
+        <div class="pt-3 border-t border-backrooms-border/80 flex items-center justify-between gap-2 relative z-10">
+          <span class="text-sm sm:text-base font-bold font-mono tabular-nums text-backrooms-yellow whitespace-nowrap shrink-0">
             {{ formatVND(item.price) }}
           </span>
 
           <div class="flex items-center gap-1.5 shrink-0">
             <button 
               @click="emit('inspect', item)"
-              class="px-2.5 py-1 border border-backrooms-border bg-backrooms-dark hover:border-gray-400 text-gray-300 text-[11px] leading-tight font-mono uppercase whitespace-nowrap transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 border border-backrooms-border bg-backrooms-dark hover:border-gray-400 text-gray-300 text-[11px] leading-tight font-mono uppercase whitespace-nowrap cursor-pointer"
               :title="localeStore.t('Xem chi tiết', 'View details')"
             >
               {{ localeStore.t('CHI TIẾT', 'DETAILS') }}
@@ -135,7 +139,7 @@ const filteredItems = computed(() => {
               v-if="!item.owned && (ticketCount || 0) > 0 && (item.itemKey || '').toLowerCase() !== 'kane'"
               type="button"
               @click="emit('openRedeem', item.itemKey)"
-              class="px-2 py-1 border border-emerald-500/80 bg-emerald-950/60 hover:bg-emerald-500 hover:text-black text-emerald-300 font-bold text-[11px] leading-tight font-mono uppercase whitespace-nowrap transition cursor-pointer inline-flex items-center gap-1"
+              class="tactile-btn px-2 py-1 border border-emerald-500/80 bg-emerald-950/60 hover:bg-emerald-500 hover:text-black text-emerald-300 font-bold text-[11px] leading-tight font-mono uppercase whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
               :title="localeStore.t('Đổi ngay nhân vật này bằng 1 Vé Đổi Nhân Vật', 'Redeem this skin directly using 1 Reward Ticket')"
             >
               <Ticket class="w-3 h-3 shrink-0" />
@@ -155,7 +159,7 @@ const filteredItems = computed(() => {
                 version: item.version ?? null,
                 updatedAt: item.updatedAt || item.createdAt || null
               })"
-              class="px-3 py-1 border border-backrooms-yellow bg-backrooms-yellow hover:bg-white hover:border-white text-black font-bold text-[11px] leading-tight font-mono uppercase tracking-wide whitespace-nowrap transition cursor-pointer shadow"
+              class="tactile-btn px-3 py-1 border border-backrooms-yellow bg-backrooms-yellow hover:bg-white hover:border-white text-black font-bold text-[11px] leading-tight font-mono uppercase tracking-wide whitespace-nowrap cursor-pointer shadow"
             >
               {{ localeStore.t('MUA', 'BUY') }}
             </button>

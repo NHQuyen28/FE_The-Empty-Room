@@ -20,6 +20,7 @@ import { isLocalDevMode } from './utils/env'
 import { hasPendingSsoCodeInLocation, setStoredAuthUser } from './utils/authStorage'
 import RetroModal from './components/common/RetroModal.vue'
 import FloatingPendingPayment from './components/common/FloatingPendingPayment.vue'
+import AppToastContainer from './components/common/AppToastContainer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -119,7 +120,14 @@ const onSessionSyncedLogin = () => {
   }
 }
 
+const isScrolled = ref(false)
+const handleWindowScroll = () => {
+  isScrolled.value = window.scrollY > 12
+}
+
 onMounted(() => {
+  window.addEventListener('scroll', handleWindowScroll, { passive: true })
+  handleWindowScroll()
   window.addEventListener('ter:account-banned', onAccountBanned)
   window.addEventListener('ter:unauthorized', onUnauthorized)
   window.addEventListener('ter:forbidden', onForbidden)
@@ -128,6 +136,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('scroll', handleWindowScroll)
   window.removeEventListener('ter:account-banned', onAccountBanned)
   window.removeEventListener('ter:unauthorized', onUnauthorized)
   window.removeEventListener('ter:forbidden', onForbidden)
@@ -150,8 +159,16 @@ const showLocalAdminShortcut = computed(() => isLocalDevMode())
         : 'public-portal min-h-screen bg-backrooms-dark text-backrooms-fluorescent font-terminal selection:bg-backrooms-yellow selection:text-black'
     ]"
   >
-    <!-- Header Retro OS (Chỉ hiển thị cho người chơi thông thường) -->
-    <header v-if="!isAdminRoute" class="border-b-2 border-backrooms-border bg-backrooms-surface/95 backdrop-blur sticky top-0 z-40 select-none">
+    <!-- Header Retro OS (Chỉ hiển thị cho người chơi thông thường — Smoky Tactical Glass khi cuộn) -->
+    <header
+      v-if="!isAdminRoute"
+      class="sticky top-0 z-40 select-none transition-all duration-200 border-b"
+      :class="
+        isScrolled
+          ? 'tactical-glass border-backrooms-yellow/25'
+          : 'bg-backrooms-surface/95 backdrop-blur border-backrooms-border'
+      "
+    >
       <div class="w-full px-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-16 mx-auto h-14 flex items-center justify-between text-sm sm:text-base">
         <!-- Logo & Terminal Status -->
         <RouterLink to="/" class="flex items-center gap-2 font-bold tracking-widest text-backrooms-yellow hover:text-white transition">
@@ -260,6 +277,9 @@ const showLocalAdminShortcut = computed(() => isLocalDevMode())
 
     <!-- Thông báo nổi đơn hàng đang chờ thanh toán (Public Portal) -->
     <FloatingPendingPayment v-if="!isAdminRoute" />
+
+    <!-- Hệ thống Toast xếp chồng Kobra (dùng chung toàn app) -->
+    <AppToastContainer />
 
     <!-- Modal Thông Báo Tài Khoản Bị Đình Chỉ (BANNED 403) -->
     <RetroModal

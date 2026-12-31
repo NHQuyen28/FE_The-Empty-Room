@@ -25,7 +25,7 @@ const emit = defineEmits<{
 
 type RangePreset = '7d' | '30d' | '90d' | 'custom'
 
-const MAX_CUSTOM_DAYS = 90 // Giới hạn tối đa 90 ngày
+const MAX_CUSTOM_DAYS = 90
 
 // Chuyển đổi Date sang YYYY-MM-DD theo múi giờ Việt Nam (UTC+7) khớp Aggregation của BE
 const vnDatePartsFormatter = new Intl.DateTimeFormat('en-CA', {
@@ -35,11 +35,8 @@ const vnDatePartsFormatter = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit'
 })
 
-const toIsoDate = (d: Date): string => {
-  return vnDatePartsFormatter.format(d)
-}
+const toIsoDate = (d: Date): string => vnDatePartsFormatter.format(d)
 
-// Phép toán ngày thuần trên chuỗi YYYY-MM-DD (không bị lệch theo local timezone trình duyệt)
 const parseIsoKeyToUtcMs = (isoKey: string): number | null => {
   const m = isoKey.match(/^(\d{4})-(\d{2})-(\d{2})$/)
   if (!m) return null
@@ -140,7 +137,6 @@ const createRangeControls = () => {
 const revenueRange = createRangeControls()
 const userRange = createRangeControls()
 
-// Yêu cầu BE trả thêm ngày khi admin chuyển sang 90d hoặc custom vượt 30 ngày
 const calcDaysFromToday = (fromStr: string): number => {
   if (!fromStr) return 30
   const start = new Date(fromStr)
@@ -191,17 +187,10 @@ const newUsersByDate = computed(() => {
 const revenueData = computed(() => {
   const keys = revenueRange.getDateKeys()
   return keys.map(date => {
-    // Ưu tiên số liệu MongoDB Aggregation chuẩn xác từ BE (/charts?days=) theo UTC+7
     if (chartPointMap.value.has(date)) {
-      return {
-        date,
-        amount: Number(chartPointMap.value.get(date)?.revenue || 0)
-      }
+      return { date, amount: Number(chartPointMap.value.get(date)?.revenue || 0) }
     }
-    return {
-      date,
-      amount: revenueByDate.value.get(date) || 0
-    }
+    return { date, amount: revenueByDate.value.get(date) || 0 }
   })
 })
 
@@ -209,21 +198,21 @@ const userGrowth = computed(() => {
   const keys = userRange.getDateKeys()
   return keys.map(date => {
     if (chartPointMap.value.has(date)) {
-      return {
-        date,
-        newUsers: Number(chartPointMap.value.get(date)?.newUsers || 0)
-      }
+      return { date, newUsers: Number(chartPointMap.value.get(date)?.newUsers || 0) }
     }
-    return {
-      date,
-      newUsers: newUsersByDate.value.get(date) || 0
-    }
+    return { date, newUsers: newUsersByDate.value.get(date) || 0 }
   })
 })
 
 const formatShortDate = (dateStr: string) => {
   const parts = dateStr.split('-')
   if (parts.length === 3) return `${parts[2]}/${parts[1]}`
+  return dateStr
+}
+
+const formatFullDate = (dateStr: string) => {
+  const parts = dateStr.split('-')
+  if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`
   return dateStr
 }
 
@@ -234,65 +223,178 @@ const formatCompactVND = (val: number) => {
 }
 
 const shouldShowLabel = (idx: number, total: number) => {
-  if (total <= 15) return true
-  const step = total <= 35 ? 3 : 7
+  if (total <= 14) return true
+  const step = total <= 35 ? 4 : 8
   if (idx === 0 || idx === total - 1) return true
   if (total - 1 - idx < Math.ceil(step / 2)) return false
   return idx % step === 0
 }
 
-// Tính toán hỗ trợ biểu đồ doanh thu
+// =========================================================================
+// EVILCHARTS — CHART 1: REVENUE INTERACTIVE SVG BARS + CROSSHAIR + TOOLTIP
+// =========================================================================
+const SVG_W = 760
+const SVG_H = 190
+const PAD_TOP = 16
+const PAD_BOTTOM = 10
+const PLOT_H = SVG_H - PAD_TOP - PAD_BOTTOM
+
 const totalPeriodAmount = computed(() => revenueData.value.reduce((sum, item) => sum + item.amount, 0))
 const maxRevenueAmount = computed(() => Math.max(...revenueData.value.map(d => d.amount), 1))
 const midRevenueAmount = computed(() => Math.round(maxRevenueAmount.value / 2))
 
-// Tính toán hỗ trợ biểu đồ user mới (tối thiểu scale 0-1-2 để đường không bị giật gắt)
+const hoveredRevIdx = ref<number | null>(null)
+
+const revenueBars = computed(() => {
+  const list = revenueData.value
+  const count = Math.max(list.length, 1)
+  const slotW = SVG_W / count
+  const barW = Math.min(34, Math.max(4, slotW * 0.62))
+
+  return list.map((pt, idx) => {
+    const ratio = pt.amount / maxRevenueAmount.value
+    const barH = pt.amount > 0 ? Math.max(4, ratio * PLOT_H) : 0
+    const cx = (idx + 0.5) * slotW
+    const x = cx - barW / 2
+    const y = SVG_H - PAD_BOTTOM - barH
+    return {
+      ...pt,
+      idx,
+      cx,
+      x,
+      y,
+      barW,
+      barH,
+      leftPct: (cx / SVG_W) * 100
+    }
+  })
+})
+
+const activeRevenueBar = computed(() => {
+  if (hoveredRevIdx.value === null) return null
+  return revenueBars.value[hoveredRevIdx.value] || null
+})
+
+const handleRevenuePointerMove = (e: MouseEvent) => {
+  const el = e.currentTarget as HTMLElement | null
+  const total = revenueBars.value.length
+  if (!el || total === 0) return
+  const rect = el.getBoundingClientRect()
+  const relX = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left))
+  const idx = Math.min(total - 1, Math.floor((relX / Math.max(rect.width, 1)) * total))
+  hoveredRevIdx.value = idx
+}
+
+const revenueAnimKey = computed(
+  () => `${revenueRange.preset.value}-${revenueRange.fromDate.value}-${revenueRange.toDate.value}-${revenueData.value.length}`
+)
+
+// =========================================================================
+// EVILCHARTS — CHART 2: USER GROWTH SMOOTH BEZIER AREA + CROSSHAIR + TOOLTIP
+// =========================================================================
 const totalNewUsersPeriod = computed(() => userGrowth.value.reduce((sum, item) => sum + item.newUsers, 0))
 const maxNewUsers = computed(() => Math.max(...userGrowth.value.map(d => d.newUsers), 2))
 
-const getUserPointX = (index: number) => {
-  const total = Math.max(userGrowth.value?.length || 0, 1)
-  return ((index + 0.5) / total) * 720
+const hoveredUserIdx = ref<number | null>(null)
+
+const userCoords = computed(() => {
+  const list = userGrowth.value
+  const count = Math.max(list.length, 1)
+  return list.map((pt, idx) => {
+    const x = ((idx + 0.5) / count) * SVG_W
+    const ratio = (pt.newUsers || 0) / maxNewUsers.value
+    const y = SVG_H - PAD_BOTTOM - ratio * PLOT_H
+    return {
+      ...pt,
+      idx,
+      x,
+      y,
+      leftPct: (x / SVG_W) * 100,
+      topPct: (y / SVG_H) * 100
+    }
+  })
+})
+
+// Smooth monotone-safe cubic Bezier SVG path (clamped vertically so curve never dips below 0 axis)
+const buildSmoothCurvePath = (pts: Array<{ x: number; y: number }>): string => {
+  if (pts.length === 0) return ''
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`
+
+  const minY = PAD_TOP
+  const maxY = SVG_H - PAD_BOTTOM
+  const clampY = (val: number) => Math.max(minY, Math.min(maxY, val))
+
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)]
+    const p1 = pts[i]
+    const p2 = pts[i + 1]
+    const p3 = pts[Math.min(pts.length - 1, i + 2)]
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6)
+    const cp2x = p2.x - (p3.x - p1.x) / 6
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6)
+
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`
+  }
+  return d
 }
 
-// Tính tọa độ SVG cho biểu đồ đường User mới
-const polylinePoints = computed(() => {
-  const height = 140
-  const paddingY = 20
-  const data = userGrowth.value || []
-  if (data.length <= 1) return ''
+const userLinePath = computed(() => buildSmoothCurvePath(userCoords.value))
 
-  return data.map((d, index) => {
-    const x = getUserPointX(index)
-    const y = height - paddingY - (((d.newUsers || 0) / maxNewUsers.value) * (height - paddingY * 2))
-    return `${x},${y}`
-  }).join(' ')
+const userAreaPath = computed(() => {
+  const pts = userCoords.value
+  if (pts.length === 0) return ''
+  const baseLineY = SVG_H - PAD_BOTTOM
+  const first = pts[0]
+  const last = pts[pts.length - 1]
+  return `${userLinePath.value} L ${last.x.toFixed(2)} ${baseLineY} L ${first.x.toFixed(2)} ${baseLineY} Z`
 })
+
+const activeUserPoint = computed(() => {
+  if (hoveredUserIdx.value === null) return null
+  return userCoords.value[hoveredUserIdx.value] || null
+})
+
+const handleUserPointerMove = (e: MouseEvent) => {
+  const el = e.currentTarget as HTMLElement | null
+  const total = userCoords.value.length
+  if (!el || total === 0) return
+  const rect = el.getBoundingClientRect()
+  const relX = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left))
+  const idx = Math.min(total - 1, Math.floor((relX / Math.max(rect.width, 1)) * total))
+  hoveredUserIdx.value = idx
+}
+
+const userAnimKey = computed(
+  () => `${userRange.preset.value}-${userRange.fromDate.value}-${userRange.toDate.value}-${userGrowth.value.length}`
+)
 </script>
 
 <template>
   <!-- =========================================================================
-       KHỐI 2: 2 BIỂU ĐỒ CHÍNH (MỖI BẢNG CHIẾM 1 DÒNG, TOGGLE THỜI GIAN ĐỘC LẬP)
+       KHỐI 2: EVILCHARTS — BIỂU ĐỒ TƯƠNG TÁC MƯỢT (CROSSHAIR + SMOKY GLASS TOOLTIP)
        ========================================================================= -->
   <section class="grid grid-cols-1 gap-6">
-    <!-- BIỂU ĐỒ 1: Doanh thu thanh toán theo kỳ (Cột) -->
-    <div class="bg-[#11141c] border border-[#222732] p-5 rounded-lg space-y-4">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1f2533] pb-3">
+    <!-- BIỂU ĐỒ 1: Doanh thu thanh toán theo kỳ -->
+    <div class="bg-[#11141c] border border-[#222732] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] p-5 rounded-lg space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1f2533] pb-3.5">
         <div class="flex items-center gap-2">
-          <CreditCard class="w-4 h-4 text-amber-400" />
+          <CreditCard class="w-4 h-4 text-amber-400 shrink-0" />
           <h2 class="text-base font-bold text-white">
-            {{ localeStore.t('Doanh Thu Thanh Toán', 'Payment Revenue') }} ({{ revenueRange.label.value }})
-            <span class="text-[10px] font-mono text-slate-500 font-normal ml-1">UTC+7</span>
+            {{ localeStore.t('Doanh Thu Thanh Toán', 'Payment Revenue') }}
+            <span class="text-slate-400 font-normal text-sm ml-1">({{ revenueRange.label.value }})</span>
+            <span class="text-[10px] font-mono text-slate-500 font-normal ml-1.5">UTC+7</span>
           </h2>
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
-          <!-- Toggle 7 ngày / 30 ngày / 3 tháng / Chọn khoảng -->
           <div class="inline-flex flex-wrap items-center gap-1 p-0.5 bg-[#0c0e14] border border-[#262c3d] rounded text-xs font-medium">
             <button
               type="button"
               @click="revenueRange.preset.value = '7d'"
-              class="px-2.5 py-1 rounded transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer"
               :class="revenueRange.preset.value === '7d' ? 'bg-amber-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               {{ localeStore.t('7 ngày', '7d') }}
@@ -300,7 +402,7 @@ const polylinePoints = computed(() => {
             <button
               type="button"
               @click="revenueRange.preset.value = '30d'"
-              class="px-2.5 py-1 rounded transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer"
               :class="revenueRange.preset.value === '30d' ? 'bg-amber-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               {{ localeStore.t('30 ngày', '30d') }}
@@ -308,7 +410,7 @@ const polylinePoints = computed(() => {
             <button
               type="button"
               @click="revenueRange.preset.value = '90d'"
-              class="px-2.5 py-1 rounded transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer"
               :class="revenueRange.preset.value === '90d' ? 'bg-amber-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               {{ localeStore.t('90 ngày', '90d') }}
@@ -316,7 +418,7 @@ const polylinePoints = computed(() => {
             <button
               type="button"
               @click="revenueRange.preset.value = 'custom'"
-              class="px-2.5 py-1 rounded transition cursor-pointer flex items-center gap-1"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer flex items-center gap-1"
               :class="revenueRange.preset.value === 'custom' ? 'bg-amber-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               <Calendar class="w-3 h-3" />
@@ -324,14 +426,14 @@ const polylinePoints = computed(() => {
             </button>
           </div>
 
-          <div class="text-right">
-            <span class="text-xs text-slate-400 mr-1.5">{{ localeStore.t('Tổng trong kỳ:', 'Period total:') }}</span>
-            <span class="text-base font-bold text-emerald-400">{{ formatVND(totalPeriodAmount) }}</span>
+          <div class="text-right font-mono">
+            <span class="text-xs text-slate-400 mr-1.5">{{ localeStore.t('Tổng kỳ:', 'Period:') }}</span>
+            <span class="text-base font-bold text-amber-300 tabular-nums">{{ formatVND(totalPeriodAmount) }}</span>
           </div>
         </div>
       </div>
 
-      <!-- Bộ chọn khoảng thời gian tùy chỉnh (giới hạn tối đa 3 tháng) -->
+      <!-- Custom Date Range -->
       <div v-if="revenueRange.preset.value === 'custom'" class="flex flex-wrap items-center gap-3 text-xs bg-[#0c0e14] border border-[#1f2533] p-2.5 rounded">
         <div class="flex items-center gap-2">
           <span class="text-slate-400">{{ localeStore.t('Từ:', 'From:') }}</span>
@@ -339,7 +441,7 @@ const polylinePoints = computed(() => {
             v-model="revenueRange.fromDate.value"
             type="date"
             @change="revenueRange.clampCustomRange('from')"
-            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-amber-400"
+            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-amber-400 font-mono"
           />
         </div>
         <div class="flex items-center gap-2">
@@ -348,7 +450,7 @@ const polylinePoints = computed(() => {
             v-model="revenueRange.toDate.value"
             type="date"
             @change="revenueRange.clampCustomRange('to')"
-            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-amber-400"
+            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-amber-400 font-mono"
           />
         </div>
         <span class="text-[11px] text-amber-400/80 font-mono">
@@ -356,45 +458,114 @@ const polylinePoints = computed(() => {
         </span>
       </div>
 
-      <!-- Biểu đồ cột -->
-      <div class="pt-2">
-        <div class="text-[10px] font-mono text-slate-400 pl-1 pb-1 select-none">
+      <!-- EvilCharts Interactive SVG Bar Plot -->
+      <div class="pt-1">
+        <div class="text-[10px] font-mono text-slate-500 pl-1 pb-1 select-none">
           ({{ localeStore.t('VNĐ', 'VND') }})
         </div>
 
         <div class="flex gap-2">
-          <div class="w-10 h-48 flex flex-col justify-between text-[10px] font-mono text-slate-500 pt-2 pb-1 text-right pr-1 shrink-0 select-none">
+          <!-- Y-axis ticks -->
+          <div class="w-11 h-48 flex flex-col justify-between text-[10px] font-mono tabular-nums text-slate-500 pt-2 pb-2 text-right pr-1.5 shrink-0 select-none">
             <span>{{ formatCompactVND(maxRevenueAmount) }}</span>
             <span>{{ formatCompactVND(midRevenueAmount) }}</span>
             <span>0</span>
           </div>
 
-          <div class="flex-1 h-48 flex items-end gap-0.5 sm:gap-1 justify-between px-2 pt-2 border-b border-l border-[#222732]">
-            <div
-              v-for="point in revenueData"
-              :key="point.date"
-              class="flex-1 flex flex-col items-center group relative h-full justify-end min-w-0"
+          <!-- Plot Surface -->
+          <div
+            class="relative flex-1 h-48 select-none cursor-crosshair"
+            @mousemove="handleRevenuePointerMove"
+            @mouseleave="hoveredRevIdx = null"
+          >
+            <svg
+              :key="revenueAnimKey"
+              class="w-full h-full overflow-visible"
+              :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
+              preserveAspectRatio="none"
             >
-              <div class="absolute -top-10 opacity-0 group-hover:opacity-100 transition pointer-events-none bg-slate-900 text-white text-[11px] py-1 px-2 rounded border border-slate-700 whitespace-nowrap shadow-xl z-20">
-                <div class="font-bold text-amber-400">{{ formatVND(point.amount) }}</div>
-                <div class="text-slate-400 text-[10px]">{{ formatShortDate(point.date) }}</div>
-              </div>
+              <defs>
+                <linearGradient id="evilRevBarGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.98" />
+                  <stop offset="65%" stop-color="#d97706" stop-opacity="0.86" />
+                  <stop offset="100%" stop-color="#92400e" stop-opacity="0.35" />
+                </linearGradient>
+                <linearGradient id="evilRevBarHoverGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#fde68a" stop-opacity="1" />
+                  <stop offset="65%" stop-color="#fbbf24" stop-opacity="0.95" />
+                  <stop offset="100%" stop-color="#d97706" stop-opacity="0.55" />
+                </linearGradient>
+              </defs>
 
-              <div class="w-full max-w-[32px] h-full bg-[#1a202c] rounded-t overflow-hidden flex items-end">
-                <div
-                  class="w-full bg-gradient-to-t from-amber-600 via-amber-500 to-amber-400 rounded-t transition-all duration-300 group-hover:brightness-125"
-                  :style="{ height: `${(point.amount / maxRevenueAmount) * 100}%` }"
-                ></div>
+              <!-- Minimal horizontal guide lines -->
+              <line x1="0" :y1="PAD_TOP" :x2="SVG_W" :y2="PAD_TOP" stroke="#1f2533" stroke-dasharray="3 4" />
+              <line x1="0" :y1="PAD_TOP + PLOT_H / 2" :x2="SVG_W" :y2="PAD_TOP + PLOT_H / 2" stroke="#1f2533" stroke-dasharray="3 4" />
+              <line x1="0" :y1="SVG_H - PAD_BOTTOM" :x2="SVG_W" :y2="SVG_H - PAD_BOTTOM" stroke="#283044" />
+
+              <!-- Crosshair guide when hovering -->
+              <line
+                v-if="activeRevenueBar"
+                :x1="activeRevenueBar.cx"
+                :y1="PAD_TOP - 4"
+                :x2="activeRevenueBar.cx"
+                :y2="SVG_H - PAD_BOTTOM"
+                stroke="#fbbf24"
+                stroke-opacity="0.4"
+                stroke-dasharray="3 3"
+                vector-effect="non-scaling-stroke"
+              />
+
+              <!-- Animated Gradient Bars -->
+              <g v-for="bar in revenueBars" :key="bar.date">
+                <rect
+                  :x="bar.x"
+                  :y="PAD_TOP"
+                  :width="bar.barW"
+                  :height="PLOT_H"
+                  rx="2"
+                  fill="#171c27"
+                  :fill-opacity="hoveredRevIdx === bar.idx ? 0.9 : 0.45"
+                />
+                <rect
+                  v-if="bar.barH > 0"
+                  :x="bar.x"
+                  :y="bar.y"
+                  :width="bar.barW"
+                  :height="bar.barH"
+                  rx="2"
+                  :fill="hoveredRevIdx === bar.idx ? 'url(#evilRevBarHoverGrad)' : 'url(#evilRevBarGrad)'"
+                  :opacity="hoveredRevIdx !== null && hoveredRevIdx !== bar.idx ? 0.42 : 1"
+                  class="evil-chart-bar transition-opacity duration-150"
+                />
+              </g>
+            </svg>
+
+            <!-- Smoky Glass Floating Tooltip (auto-flips near right edge) -->
+            <div
+              v-if="activeRevenueBar"
+              class="absolute top-2 z-20 pointer-events-none tactical-glass-admin border border-amber-400/35 rounded-md px-3 py-2 text-xs shadow-2xl whitespace-nowrap"
+              :style="
+                activeRevenueBar.leftPct > 72
+                  ? { right: `${Math.max(2, 100 - activeRevenueBar.leftPct + 2)}%` }
+                  : { left: `${Math.min(72, activeRevenueBar.leftPct + 2)}%` }
+              "
+            >
+              <div class="text-[10px] font-mono text-slate-400 tabular-nums">
+                {{ formatFullDate(activeRevenueBar.date) }}
+              </div>
+              <div class="text-sm font-mono font-extrabold text-amber-300 tabular-nums mt-0.5">
+                {{ formatVND(activeRevenueBar.amount) }}
               </div>
             </div>
           </div>
 
-          <div class="w-9 shrink-0"></div>
+          <div class="w-8 shrink-0"></div>
         </div>
 
+        <!-- X-axis date labels -->
         <div class="flex items-center gap-1.5 pt-2">
-          <div class="w-10 shrink-0"></div>
-          <div class="flex-1 flex gap-0.5 sm:gap-1 px-2">
+          <div class="w-11 shrink-0"></div>
+          <div class="flex-1 flex">
             <div
               v-for="(point, idx) in revenueData"
               :key="point.date"
@@ -402,37 +573,38 @@ const polylinePoints = computed(() => {
             >
               <span
                 v-if="shouldShowLabel(idx, revenueData.length)"
-                class="whitespace-nowrap text-[10px] font-mono text-slate-300 font-bold"
+                class="whitespace-nowrap text-[10px] font-mono tabular-nums transition-colors"
+                :class="hoveredRevIdx === idx ? 'text-amber-300 font-bold' : 'text-slate-400'"
               >
                 {{ formatShortDate(point.date) }}
               </span>
             </div>
           </div>
-          <span class="w-9 shrink-0 text-right text-[10px] font-mono text-slate-400 select-none">
+          <span class="w-8 shrink-0 text-right text-[10px] font-mono text-slate-500 select-none">
             ({{ localeStore.t('Ngày', 'Date') }})
           </span>
         </div>
       </div>
     </div>
 
-    <!-- BIỂU ĐỒ 2: Tăng trưởng người dùng mới theo ngày (Line Chart) -->
-    <div class="bg-[#11141c] border border-[#222732] p-5 rounded-lg space-y-4">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1f2533] pb-3">
+    <!-- BIỂU ĐỒ 2: Tăng trưởng người dùng mới (Smooth Cubic Bezier Area + Crosshair) -->
+    <div class="bg-[#11141c] border border-[#222732] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] p-5 rounded-lg space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1f2533] pb-3.5">
         <div class="flex items-center gap-2">
-          <Users class="w-4 h-4 text-sky-400" />
+          <Users class="w-4 h-4 text-sky-400 shrink-0" />
           <h2 class="text-base font-bold text-white">
-            {{ localeStore.t('Tăng Trưởng Người Dùng Mới', 'New User Growth') }} ({{ userRange.label.value }})
-            <span class="text-[10px] font-mono text-slate-500 font-normal ml-1">UTC+7</span>
+            {{ localeStore.t('Tăng Trưởng Người Dùng Mới', 'New User Growth') }}
+            <span class="text-slate-400 font-normal text-sm ml-1">({{ userRange.label.value }})</span>
+            <span class="text-[10px] font-mono text-slate-500 font-normal ml-1.5">UTC+7</span>
           </h2>
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
-          <!-- Toggle 7 ngày / 30 ngày / 3 tháng / Chọn khoảng -->
           <div class="inline-flex flex-wrap items-center gap-1 p-0.5 bg-[#0c0e14] border border-[#262c3d] rounded text-xs font-medium">
             <button
               type="button"
               @click="userRange.preset.value = '7d'"
-              class="px-2.5 py-1 rounded transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer"
               :class="userRange.preset.value === '7d' ? 'bg-sky-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               {{ localeStore.t('7 ngày', '7d') }}
@@ -440,7 +612,7 @@ const polylinePoints = computed(() => {
             <button
               type="button"
               @click="userRange.preset.value = '30d'"
-              class="px-2.5 py-1 rounded transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer"
               :class="userRange.preset.value === '30d' ? 'bg-sky-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               {{ localeStore.t('30 ngày', '30d') }}
@@ -448,7 +620,7 @@ const polylinePoints = computed(() => {
             <button
               type="button"
               @click="userRange.preset.value = '90d'"
-              class="px-2.5 py-1 rounded transition cursor-pointer"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer"
               :class="userRange.preset.value === '90d' ? 'bg-sky-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               {{ localeStore.t('90 ngày', '90d') }}
@@ -456,7 +628,7 @@ const polylinePoints = computed(() => {
             <button
               type="button"
               @click="userRange.preset.value = 'custom'"
-              class="px-2.5 py-1 rounded transition cursor-pointer flex items-center gap-1"
+              class="tactile-btn px-2.5 py-1 rounded cursor-pointer flex items-center gap-1"
               :class="userRange.preset.value === 'custom' ? 'bg-sky-400 text-black font-bold' : 'text-slate-400 hover:text-white'"
             >
               <Calendar class="w-3 h-3" />
@@ -464,14 +636,14 @@ const polylinePoints = computed(() => {
             </button>
           </div>
 
-          <div class="text-right">
-            <span class="text-xs text-slate-400 mr-1.5">{{ localeStore.t('Tổng người dùng mới:', 'New users:') }}</span>
-            <span class="text-base font-bold text-sky-400">+{{ totalNewUsersPeriod }} {{ localeStore.t('người', 'users') }}</span>
+          <div class="text-right font-mono">
+            <span class="text-xs text-slate-400 mr-1.5">{{ localeStore.t('Người dùng mới:', 'New users:') }}</span>
+            <span class="text-base font-bold text-sky-400 tabular-nums">+{{ totalNewUsersPeriod }} {{ localeStore.t('người', 'users') }}</span>
           </div>
         </div>
       </div>
 
-      <!-- Bộ chọn khoảng thời gian tùy chỉnh (giới hạn tối đa 3 tháng) -->
+      <!-- Custom Date Range -->
       <div v-if="userRange.preset.value === 'custom'" class="flex flex-wrap items-center gap-3 text-xs bg-[#0c0e14] border border-[#1f2533] p-2.5 rounded">
         <div class="flex items-center gap-2">
           <span class="text-slate-400">{{ localeStore.t('Từ:', 'From:') }}</span>
@@ -479,7 +651,7 @@ const polylinePoints = computed(() => {
             v-model="userRange.fromDate.value"
             type="date"
             @change="userRange.clampCustomRange('from')"
-            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-sky-400"
+            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-sky-400 font-mono"
           />
         </div>
         <div class="flex items-center gap-2">
@@ -488,7 +660,7 @@ const polylinePoints = computed(() => {
             v-model="userRange.toDate.value"
             type="date"
             @change="userRange.clampCustomRange('to')"
-            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-sky-400"
+            class="bg-[#11141c] border border-[#262c3d] rounded px-2 py-1 text-slate-200 outline-none focus:border-sky-400 font-mono"
           />
         </div>
         <span class="text-[11px] text-sky-400/80 font-mono">
@@ -496,66 +668,146 @@ const polylinePoints = computed(() => {
         </span>
       </div>
 
-      <!-- Biểu đồ đường SVG tương tác -->
-      <div class="pt-2">
-        <div class="text-[10px] font-mono text-slate-400 pl-1 pb-1 select-none">
+      <!-- EvilCharts Smooth Area SVG Plot -->
+      <div class="pt-1">
+        <div class="text-[10px] font-mono text-slate-500 pl-1 pb-1 select-none">
           ({{ localeStore.t('Người', 'Users') }})
         </div>
 
         <div class="flex gap-2">
-          <div class="h-48 flex flex-col justify-between text-[10px] font-mono text-slate-500 py-3 text-right pr-1 shrink-0 select-none w-8">
+          <div class="h-48 flex flex-col justify-between text-[10px] font-mono tabular-nums text-slate-500 pt-2 pb-2 text-right pr-1.5 shrink-0 select-none w-11">
             <span>{{ maxNewUsers }}</span>
             <span>{{ Math.round(maxNewUsers / 2) }}</span>
             <span>0</span>
           </div>
 
-          <div class="relative flex-1 h-48 flex items-center justify-center border-l border-b border-[#222732] px-2">
-            <div class="relative w-full h-full">
-              <svg class="w-full h-full overflow-visible" viewBox="0 0 720 140" preserveAspectRatio="none">
-                <line x1="0" y1="20" x2="720" y2="20" stroke="#1f2533" stroke-dasharray="3 3" />
-                <line x1="0" y1="70" x2="720" y2="70" stroke="#1f2533" stroke-dasharray="3 3" />
-                <line x1="0" y1="120" x2="720" y2="120" stroke="#1f2533" />
+          <div
+            class="relative flex-1 h-48 select-none cursor-crosshair"
+            @mousemove="handleUserPointerMove"
+            @mouseleave="hoveredUserIdx = null"
+          >
+            <svg
+              :key="userAnimKey"
+              class="w-full h-full overflow-visible"
+              :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <linearGradient id="evilUserAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.30" />
+                  <stop offset="85%" stop-color="#38bdf8" stop-opacity="0.03" />
+                  <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+                </linearGradient>
+              </defs>
 
-                <polyline
-                  fill="none"
-                  stroke="#38bdf8"
-                  stroke-width="2"
-                  vector-effect="non-scaling-stroke"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  :points="polylinePoints"
-                />
-              </svg>
+              <!-- Minimal horizontal guide lines -->
+              <line x1="0" :y1="PAD_TOP" :x2="SVG_W" :y2="PAD_TOP" stroke="#1f2533" stroke-dasharray="3 4" />
+              <line x1="0" :y1="PAD_TOP + PLOT_H / 2" :x2="SVG_W" :y2="PAD_TOP + PLOT_H / 2" stroke="#1f2533" stroke-dasharray="3 4" />
+              <line x1="0" :y1="SVG_H - PAD_BOTTOM" :x2="SVG_W" :y2="SVG_H - PAD_BOTTOM" stroke="#283044" />
 
-              <!-- Chấm tròn HTML để luôn tròn đều, nhỏ gọn, không bị méo theo tỉ lệ SVG -->
+              <!-- Gradient Area Fill -->
+              <path
+                v-if="userAreaPath"
+                :d="userAreaPath"
+                fill="url(#evilUserAreaGrad)"
+              />
+
+              <!-- Smooth Cubic Bezier Line -->
+              <path
+                v-if="userLinePath"
+                :d="userLinePath"
+                fill="none"
+                stroke="#38bdf8"
+                stroke-width="2.25"
+                vector-effect="non-scaling-stroke"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                class="evil-chart-line"
+              />
+
+              <!-- Vertical Hover Crosshair -->
+              <line
+                v-if="activeUserPoint"
+                :x1="activeUserPoint.x"
+                :y1="PAD_TOP - 4"
+                :x2="activeUserPoint.x"
+                :y2="SVG_H - PAD_BOTTOM"
+                stroke="#38bdf8"
+                stroke-opacity="0.45"
+                stroke-dasharray="3 3"
+                vector-effect="non-scaling-stroke"
+              />
+            </svg>
+
+            <!-- Crisp HTML active point marker (stays perfectly circular regardless of SVG aspect ratio) -->
+            <div
+              v-if="activeUserPoint"
+              class="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 flex items-center justify-center"
+              :style="{
+                left: `${activeUserPoint.leftPct}%`,
+                top: `${activeUserPoint.topPct}%`
+              }"
+            >
+              <span class="w-4 h-4 rounded-full bg-sky-400/25 border border-sky-400/60 flex items-center justify-center">
+                <span class="w-2 h-2 rounded-full bg-sky-300 shadow-[0_0_8px_rgba(56,189,248,0.9)]"></span>
+              </span>
+            </div>
+
+            <!-- Subtle static dots only for compact 7-day range -->
+            <template v-if="userCoords.length <= 14">
               <div
-                v-for="(p, idx) in userGrowth"
+                v-for="p in userCoords"
                 :key="p.date"
-                class="absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-400 pointer-events-auto"
-                :class="userGrowth.length > 35 ? 'w-1.5 h-1.5' : 'w-2 h-2'"
-                :style="{
-                  left: `${((idx + 0.5) / Math.max(userGrowth.length, 1)) * 100}%`,
-                  top: `${((120 - (((p.newUsers || 0) / maxNewUsers) * 100)) / 140) * 100}%`
-                }"
-                :title="`${formatShortDate(p.date)}: +${p.newUsers}`"
+                class="absolute -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-sky-400/80 pointer-events-none transition-opacity"
+                :class="hoveredUserIdx === p.idx ? 'opacity-0' : 'opacity-100'"
+                :style="{ left: `${p.leftPct}%`, top: `${p.topPct}%` }"
               ></div>
+            </template>
+
+            <!-- Smoky Glass Floating Tooltip -->
+            <div
+              v-if="activeUserPoint"
+              class="absolute top-2 z-20 pointer-events-none tactical-glass-admin border border-sky-400/35 rounded-md px-3 py-2 text-xs shadow-2xl whitespace-nowrap"
+              :style="
+                activeUserPoint.leftPct > 72
+                  ? { right: `${Math.max(2, 100 - activeUserPoint.leftPct + 2)}%` }
+                  : { left: `${Math.min(72, activeUserPoint.leftPct + 2)}%` }
+              "
+            >
+              <div class="text-[10px] font-mono text-slate-400 tabular-nums">
+                {{ formatFullDate(activeUserPoint.date) }}
+              </div>
+              <div class="text-sm font-mono font-extrabold text-sky-300 tabular-nums mt-0.5">
+                +{{ activeUserPoint.newUsers }} {{ localeStore.t('người dùng mới', 'new users') }}
+              </div>
             </div>
           </div>
 
-          <div class="w-9 shrink-0"></div>
+          <div class="w-8 shrink-0"></div>
         </div>
 
+        <!-- X-axis date labels -->
         <div class="flex items-start gap-1.5 pt-2 text-xs">
-          <div class="w-8 shrink-0"></div>
-          <div class="flex-1 flex justify-between px-2">
+          <div class="w-11 shrink-0"></div>
+          <div class="flex-1 flex justify-between">
             <div v-for="(p, idx) in userGrowth" :key="p.date" class="flex-1 flex flex-col items-center overflow-visible min-w-0">
               <template v-if="shouldShowLabel(idx, userGrowth.length)">
-                <span class="font-bold font-mono text-slate-300 block text-[10px] whitespace-nowrap">{{ formatShortDate(p.date) }}</span>
-                <span class="text-[10px] text-sky-400 font-medium whitespace-nowrap">+{{ p.newUsers }}</span>
+                <span
+                  class="font-mono tabular-nums block text-[10px] whitespace-nowrap transition-colors"
+                  :class="hoveredUserIdx === idx ? 'text-sky-300 font-bold' : 'text-slate-400'"
+                >
+                  {{ formatShortDate(p.date) }}
+                </span>
+                <span
+                  v-if="userGrowth.length <= 14"
+                  class="text-[10px] font-mono tabular-nums text-sky-400/90 whitespace-nowrap"
+                >
+                  +{{ p.newUsers }}
+                </span>
               </template>
             </div>
           </div>
-          <span class="w-9 shrink-0 text-right text-[10px] font-mono text-slate-400 pt-0.5 select-none">
+          <span class="w-8 shrink-0 text-right text-[10px] font-mono text-slate-500 pt-0.5 select-none">
             ({{ localeStore.t('Ngày', 'Date') }})
           </span>
         </div>

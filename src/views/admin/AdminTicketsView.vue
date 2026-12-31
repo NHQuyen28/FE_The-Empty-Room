@@ -26,7 +26,7 @@ import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
 import { formatDate } from '../../utils/formatters'
 import { API_ERROR_CODES, getApiErrorMessage, getErrorCode } from '../../utils/apiErrors'
-import DataLoading from '../../components/common/DataLoading.vue'
+import AdminTableSkeleton from '../../components/common/AdminTableSkeleton.vue'
 import AdminConfirmModal from '../../components/admin/AdminConfirmModal.vue'
 
 const localeStore = useLocaleStore()
@@ -648,7 +648,7 @@ const summaryCards = computed(() => [
         <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
           {{ card.label }}
         </div>
-        <div :class="['text-2xl font-mono font-bold', card.color]">
+        <div :class="['text-2xl font-mono tabular-nums font-bold', card.color]">
           {{ card.value }}
         </div>
       </div>
@@ -746,10 +746,10 @@ const summaryCards = computed(() => [
         </div>
       </div>
 
-      <!-- Data Table -->
-      <div class="overflow-x-auto">
+      <!-- Data Table (BoardUI sticky header + skeleton) -->
+      <div class="overflow-x-auto max-h-[68vh]">
         <table class="w-full text-left text-xs text-zinc-300 border-collapse">
-          <thead class="bg-[#141822] text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
+          <thead class="board-sticky-thead text-[11px] font-mono uppercase tracking-wider text-zinc-400 border-b border-[#222732]">
             <tr>
               <th class="py-3.5 pl-4 pr-2 w-10">
                 <input
@@ -774,14 +774,8 @@ const summaryCards = computed(() => [
 
           <tbody class="divide-y divide-[#1c2230]">
             <tr v-if="isLoading">
-              <td colspan="8" class="py-12">
-                <DataLoading
-                  mode="admin"
-                  size="md"
-                  :text="localeStore.t('Đang đồng bộ kho mã quà tặng...', 'Syncing reward tickets vault...')"
-                  :sub-text="localeStore.t('Truy xuất trạng thái phát hành và lịch sử đổi mã...', 'Fetching issued codes and redemption history...')"
-                  min-height="160px"
-                />
+              <td colspan="8" class="p-4">
+                <AdminTableSkeleton :rows="6" :columns="8" />
               </td>
             </tr>
 

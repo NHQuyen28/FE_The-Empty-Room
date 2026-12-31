@@ -17,8 +17,6 @@ import {
   Crown,
   User,
   Layers,
-  AlertCircle,
-  CheckCircle,
   WifiOff
 } from 'lucide-vue-next'
 import type {
@@ -29,25 +27,18 @@ import type {
 } from '../../types/liveRoom'
 import { adminService } from '../../services/adminService'
 import { useLocaleStore } from '../../stores/locale'
+import { useToastStore } from '../../stores/toast'
 import { formatDateTimeSeconds } from '../../utils/formatters'
 import { getApiErrorMessage } from '../../utils/apiErrors'
 import { getWsBaseUrl } from '../../utils/env'
 import { getStoredAuthToken } from '../../utils/authStorage'
-import DataLoading from '../../components/common/DataLoading.vue'
+import AdminTableSkeleton from '../../components/common/AdminTableSkeleton.vue'
 
 const localeStore = useLocaleStore()
+const toastStore = useToastStore()
 
-// =========================================================================
-// TOAST NOTIFICATION (z-[80], matches AdminQuestionsView / AdminTicketsView)
-// =========================================================================
-const toastMessage = ref<{ type: 'success' | 'info' | 'error'; text: string } | null>(null)
-let toastTimer: ReturnType<typeof setTimeout> | null = null
 const showToast = (text: string, type: 'success' | 'info' | 'error' = 'info') => {
-  if (toastTimer) clearTimeout(toastTimer)
-  toastMessage.value = { type, text }
-  toastTimer = setTimeout(() => {
-    toastMessage.value = null
-  }, 4500)
+  toastStore.push({ variant: type, message: text })
 }
 
 // =========================================================================
@@ -446,10 +437,6 @@ onUnmounted(() => {
     clearInterval(clockTimer)
     clockTimer = null
   }
-  if (toastTimer) {
-    clearTimeout(toastTimer)
-    toastTimer = null
-  }
   if (copiedTimer) {
     clearTimeout(copiedTimer)
     copiedTimer = null
@@ -459,40 +446,6 @@ onUnmounted(() => {
 
 <template>
   <div class="space-y-6 pb-8">
-    <!-- Toast Notification -->
-    <Transition
-      enter-active-class="transition ease-out duration-200"
-      enter-from-class="opacity-0 translate-y-2"
-      enter-to-class="opacity-100 translate-y-0"
-      leave-active-class="transition ease-in duration-150"
-      leave-from-class="opacity-100 translate-y-0"
-      leave-to-class="opacity-0 translate-y-2"
-    >
-      <div
-        v-if="toastMessage"
-        class="fixed bottom-5 right-5 z-[80] max-w-md px-4 py-3 rounded-lg border shadow-2xl flex items-start gap-2.5 text-xs font-mono"
-        :class="
-          toastMessage.type === 'error'
-            ? 'bg-[#1f1215] border-red-700/70 text-red-200'
-            : toastMessage.type === 'success'
-              ? 'bg-[#101f17] border-emerald-700/70 text-emerald-200'
-              : 'bg-[#151922] border-amber-500/60 text-amber-200'
-        "
-      >
-        <AlertCircle v-if="toastMessage.type === 'error'" class="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-        <CheckCircle v-else-if="toastMessage.type === 'success'" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-        <Radio v-else class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-        <span class="leading-relaxed">{{ toastMessage.text }}</span>
-        <button
-          type="button"
-          @click="toastMessage = null"
-          class="text-slate-400 hover:text-white ml-1 cursor-pointer"
-        >
-          <X class="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </Transition>
-
     <!-- HEADER + CONNECTION STATUS BAR -->
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div>
@@ -709,8 +662,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Initial Loading -->
-        <DataLoading v-if="isLoadingInitial" mode="admin" />
+        <!-- Initial Loading (BoardUI Skeleton) -->
+        <AdminTableSkeleton v-if="isLoadingInitial" :rows="5" :columns="7" />
 
         <!-- Empty State -->
         <div
@@ -737,11 +690,11 @@ onUnmounted(() => {
           </p>
         </div>
 
-        <!-- Active Rooms Table -->
-        <div v-else class="overflow-x-auto border border-[#222732] rounded-lg">
+        <!-- Active Rooms Table (BoardUI sticky header + tabular-nums) -->
+        <div v-else class="overflow-x-auto max-h-[65vh] border border-[#222732] rounded-lg">
           <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="bg-[#151922] border-b border-[#222732] text-[11px] uppercase tracking-wider text-slate-400 font-bold">
+            <thead class="board-sticky-thead">
+              <tr class="border-b border-[#222732] text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold">
                 <th class="py-3 px-4">{{ localeStore.t('Tên Phòng & Mã Phòng', 'Room & Lobby Code') }}</th>
                 <th class="py-3 px-4">{{ localeStore.t('Trạng Thái', 'Status') }}</th>
                 <th class="py-3 px-4">{{ localeStore.t('Màn Chơi', 'Current Scene') }}</th>
@@ -770,7 +723,7 @@ onUnmounted(() => {
                     </span>
                     <span
                       v-if="room.isLoadedFromSave"
-                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-950/50 border border-purple-700/50 text-purple-300 text-[10px] font-mono font-semibold"
+                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-cyan-950/50 border border-cyan-700/50 text-cyan-300 text-[10px] font-mono font-semibold"
                     >
                       <Save class="w-3 h-3" />
                       <span>Load Save</span>
@@ -968,7 +921,7 @@ onUnmounted(() => {
                 <Users class="w-4 h-4 text-amber-400" />
                 <span>{{ localeStore.t('Danh Sách Người Chơi Trong Phòng', 'Players In Room') }} ({{ selectedRoom.players.length }})</span>
               </h3>
-              <span v-if="selectedRoom.isLoadedFromSave" class="text-[11px] font-mono text-purple-300 flex items-center gap-1">
+              <span v-if="selectedRoom.isLoadedFromSave" class="text-[11px] font-mono text-cyan-300 flex items-center gap-1">
                 <Save class="w-3.5 h-3.5" />
                 {{ localeStore.t('Đang tải từ Save', 'Loaded from Save') }}
               </span>
